@@ -453,12 +453,30 @@ def hvsz_xml(adat: bytes, fajl: str = "") -> Szamla | None:
     return sz
 
 
+def _hvsz_ft(x: str) -> Decimal:
+    """HVSZ PDF összeg („-5.280,00”) egész forintra."""
+    return Decimal(x.replace(".", "").replace(",", ".")).quantize(Decimal(1))
+
+
 def hvsz_pdf(sz: Szamla, szoveg: str) -> None:
     """HVSZ: a PDF-párból a folyószámla egyenlege a számla kibocsátásakor, a melegvízóra állásai és az elszámoló
     (hődíj-korrekció) teljes időszaka – az XML-ben a korrekciós sorok dátum nélküliek, ott csak a havi melegvíz időszaka látszik."""
     folyo = re.search(r"folyószámla-egyenlege a számla kibocsátásakor\s+(" + _SZAM + r")\s*Ft", szoveg)
     if folyo:
         sz.folyoszamla = _ezres(folyo.group(1))
+    # A bruttó számlaérték és a fizetendő közötti sorok (pl. „Túlfizetés beszámítása -5.280,00”): a korábbi
+    # túlfizetésből rendezett rész nem befizetendő. A számla saját értéke a bruttó számlaérték marad (az XML-ből),
+    # a fizetendő a PDF „Fizetendő összeg összesen” sora – az XML ezt nem tartalmazza.
+    blokk = re.search(r"Bruttó számlaérték összesen.*?\n(.*?)\n[^\n]*(?:ÁFA összesítő|Fizetendő összeg összesen)", szoveg, re.S)
+    if blokk:
+        egyeb = [(m.group(1).strip(), _hvsz_ft(m.group(2)))
+                 for m in re.finditer(r"^\s*([^\W\d][^\n]*?)\s+(-?\d{1,3}(?:\.\d{3})*,\d{2})\s*$", blokk.group(1), re.M)]
+        # csak a beszámítás jellegű sorok (az ÁFA-összesítő „Összesen” sora nem az)
+        if egyeb := [(n, v) for n, v in egyeb if v and re.search(r"túlfizet|hátralék|beszámít|jóváír", n, re.I)]:
+            sz.egyeb_tetelek = egyeb
+    fiz = re.search(r"Fizetendő összeg összesen \(Ft\)\s+(-?\d{1,3}(?:\.\d{3})*,\d{2})", szoveg)
+    if fiz and sz.egyeb_tetelek:
+        sz.osszeg = _hvsz_ft(fiz.group(1))
     # „55667788 mérőóra fogyasztása 2026.08.01 - 2026.08.31 között: Nyitó óra állás:26; Záró óra állás:27” – a melegvízóra
     # havi állásai (a HVSZ havonta diktáltatja / olvassa; elszámoló leolvasásnak nem számít).
     for m in re.finditer(r"(\d+) mérőóra fogyasztása (\d{4})\.(\d{2})\.(\d{2}) - (\d{4})\.(\d{2})\.(\d{2}) között: "

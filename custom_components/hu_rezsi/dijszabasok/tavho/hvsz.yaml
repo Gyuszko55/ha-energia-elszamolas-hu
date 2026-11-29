@@ -20,7 +20,7 @@ verziok:
       keret: {tipus: nincs}
       ar: hmv_m3
       mennyiseg_egesz: true    # a melegvízóra egész m³-es állásainak különbsége
-      mennyiseg_minimum: 1     # számlánként legalább 1 m³ melegvíz
+      # 2.4.5: nincs számlánkénti 1 m³-es minimum – a HVSZ 0 m³ melegvíznél nem számláz melegvizet (HVSZ-számla, 2026. szept.)
       csatornadij: {alapertelmezes: be}
       szamla_kerekites: vegosszeg
       alapdij:

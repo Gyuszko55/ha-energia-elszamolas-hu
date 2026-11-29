@@ -76,6 +76,7 @@ from .beallitas import atalany_mennyiseg
 from . import ellenorzes
 from . import ai_beolvaso, sablon, szamla_ellenorzo
 from . import folyoszamla as folyoszamla_
+from . import szamla_import as szamla_import_
 from .szamla_import import (
     szamla_allasok,
     IMPORT_VERZIO, befizetesek_egyesitese, folyoszamla_meta, hozzatartozik, mappas_adatok_torlese, regiszter_rogzit, szamla_meta, atalany_szamitas, esedekes, rogzit, szamla_statisztika, szamlazasi_ablak,
@@ -2135,7 +2136,30 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         if uton and szamlak_ and esedekes_e and esedekes_e.get("kovetkezo_datum") and not szamlak_[0].get("datum"):
             szamlak_[0]["datum"] = _iso_d(esedekes_e.get("kovetkezo_datum"))
         return {"turfizetes": int(marad + levonva), "levonva": int(levonva), "marad": int(marad), "kozos": k.get("kozos", False),
-                "szamlak": szamlak_}
+                "szamlak": szamlak_, "elorevetites": self._beszamitas_elorevetites(marad, esedekes_e)}
+
+    @staticmethod
+    def _beszamitas_elorevetites(marad: Decimal, esedekes_e: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """2.4.5: a következő számla után megmaradó túlfizetés a további számlákon (ütem szerint, a következő számla
+        becsült díjával) – amíg el nem fogy; az utolsó elemnél már van fizetendő (onnan újra a teljes díj)."""
+        if marad <= 0 or not esedekes_e or not esedekes_e.get("kovetkezo_datum"):
+            return []
+        dij = Decimal(str(esedekes_e.get("kovetkezo_osszeg_brutto", esedekes_e.get("kovetkezo_osszeg")) or 0))
+        if dij <= 0:
+            return []
+        alap = esedekes_e["kovetkezo_datum"]
+        if isinstance(alap, str):
+            alap = date.fromisoformat(alap)
+        ho = int(esedekes_e.get("periodus_honap") or 1)
+        out: list[dict[str, Any]] = []
+        for n in range(1, 25):
+            lev = min(dij, marad)
+            out.append({"datum": szamla_import_.honap_mulva(alap, ho * n).isoformat(), "dij": int(dij),
+                        "beszamitas": int(lev), "fizetendo": int(dij - lev), "marad": int(marad - lev)})
+            marad -= lev
+            if marad <= 0:
+                break
+        return out
 
     def folyoszamla(self, sid: str, egyutt: bool = False) -> dict[str, Any]:
         """A fiók (MVM közös folyószámlánál a csoport) folyószámla-kivonata – folyoszamla.kivonat."""

@@ -487,11 +487,12 @@ def _tavho_minimum(m3_veg, szamla_honap=1, mentes=False, tol=date(2026, 7, 1), i
 
 
 def test_egesz_m3_es_szamlankenti_minimum():
-    """A szolgáltató egész m³-re (az óraállások egész részének különbségével) és számlánként legalább 1 m³-rel számláz:
-    0 vagy 0,8 m³ → 1 m³ (494 Ft); 2,6 m³ → 2 m³. Nem jár a minimum: ha az időszak nem egy teljes számlázási időszak
-    (négyhavi számlázásnál egy hónap), üdülőnél (sajátos számlázás) és a folyó („eddig”) számításnál."""
-    assert _tavho_minimum(0) == (494, 1)
-    assert _tavho_minimum("0.8") == (494, 1)
+    """A HVSZ egész m³-re számláz (az óraállások egész részének különbségével), 2.4.5 óta számlánkénti minimum nélkül:
+    0 m³ hónapban nincs melegvíz-tétel (2026. szeptemberi HVSZ-számla, 27 → 27) – 0 vagy 0,8 m³ → 0; 2,6 m³ → 2 m³.
+    A minimum (más díjszabásnál) akkor sem jár, ha az időszak nem egy teljes számlázási időszak, üdülőnél és a folyó
+    („eddig”) számításnál."""
+    assert _tavho_minimum(0) == (0, 0)
+    assert _tavho_minimum("0.8") == (0, 0)
     assert _tavho_minimum("2.6") == (988, 2)
     assert _tavho_minimum(0, szamla_honap=4) == (0, 0)
     assert _tavho_minimum(0, mentes=True) == (0, 0)

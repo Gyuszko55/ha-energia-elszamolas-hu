@@ -189,6 +189,16 @@ def mero_szinkron(tarolt: dict[str, Any], beallitas: dict[str, Any]) -> bool:
     return valtozott
 
 
+def szamla_sorrend_kulcs(x: dict[str, Any]) -> tuple:
+    """A számlák listájának rendezőkulcsa (a panel: csökkenő, felül a legújabb): kelte, azonos keltén az elszámolt
+    időszak vége, végül a sorszám számként („99” < „100”; betű-szám vegyesen is). A panel kliensoldali rendezésével
+    azonos, így a sorrend és a legutóbbi 24 kiválasztása nem a tárolási sorrendtől függ."""
+    idoszak = x.get("idoszak") or []
+    ig = str(idoszak[1]) if len(idoszak) > 1 and idoszak[1] else ""
+    sorszam = [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.findall(r"\d+|\D+", str(x.get("sorszam") or ""))]
+    return (str(x.get("kelte") or ""), ig, sorszam)
+
+
 def dij_ujjlenyomat(beallitas: dict[str, Any]) -> dict[str, Any]:
     """A fiók díját befolyásoló beállítások: szolgáltató (terület), díjszabás és kezdete, kedvezményes keret,
     csatornadíj, H-tarifa / A2 két regiszterrel, gáz fizetési mód és fogyasztói közösség, napelem."""
@@ -475,7 +485,7 @@ def fiok_motorba(beallitas: dict[str, Any], tarolt: dict[str, Any]) -> Fiok:
         eves_bazis=eves_bazis(tarolt),
         reszszamlas=reszszamlas_mod(beallitas),
         keret_szorzo=keret_szorzo(beallitas),
-        szorzok=szorzok(beallitas),
+        szorzok=szorzok(beallitas, tarolt),
         elszamolasi_napok=tuple(sorted(elszamolasi_napok(tarolt))),
         futoertekek={k: Decimal(str(v)) for k, v in (tarolt.get("futoertekek") or {}).items()},
         korrekciok={k: Decimal(str(v)) for k, v in (tarolt.get("korrekciok") or {}).items()},
@@ -521,12 +531,24 @@ def reszszamlas_mod(beallitas: dict[str, Any]) -> bool:
     return beallitas.get("fizetesi_mod") == "reszszamla"
 
 
-def szorzok(beallitas: dict[str, Any]) -> dict[str, Decimal]:
+def tavho_gj_szamlarol(tarolt: dict[str, Any] | None) -> Decimal | None:
+    """2.4.5: a havi hődíj-átalány (GJ) a legutóbbi olyan részszámláról, amelyen van hődíj – a szolgáltató minden
+    fűtési idényre újra megállapítja (a Techem-elszámolás után), ezért a számla az erősebb a fiók beállításánál."""
+    lista = sorted((str(x.get("kelte") or ""), Decimal(str((x.get("elszamolt_tavho") or {}).get("gj") or 0)))
+                   for x in ((tarolt or {}).get("szamlak") or {}).values() if x.get("tipus") == "resz")
+    lista = [(k, gj) for k, gj in lista if gj > 0]
+    return lista[-1][1] if lista else None
+
+
+def szorzok(beallitas: dict[str, Any], tarolt: dict[str, Any] | None = None) -> dict[str, Decimal]:
     """A díjszabás „alapdij.szorzo”-jához a fiók adatai: gáz B1 – mérő-teljesítmény (m³/h); gáz mérő nélkül – a
     szobaszám és a tűzhely szerinti havi átalány (MJ)."""
     ds = beallitas.get(CONF_DIJSZABAS)
     if beallitas.get(CONF_KOZMU) == "tavho":  # távhő: légtérfogat (lm³) és havi hődíj-átalány (GJ)
-        return {k: Decimal(str(beallitas[k])) for k in ("legterfogat", "futes_gj_ho") if beallitas.get(k) not in (None, "")}
+        out = {k: Decimal(str(beallitas[k])) for k in ("legterfogat", "futes_gj_ho") if beallitas.get(k) not in (None, "")}
+        if (gj := tavho_gj_szamlarol(tarolt)) is not None:
+            out["futes_gj_ho"] = gj
+        return out
     if ds == "gaz/lakossagi_b1" and beallitas.get("gazmero_teljesitmeny"):
         return {"gazmero_teljesitmeny": Decimal(str(beallitas["gazmero_teljesitmeny"]))}
     if ds == "gaz/mero_nelkuli":

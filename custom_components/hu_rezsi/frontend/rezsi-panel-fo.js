@@ -669,10 +669,11 @@ class HuRezsiPanel extends HTMLElement {
           html: this._admin ? `<div class="kicsi">Ha a szolgáltató erről nem állít ki számlát (pl. másképp számolta el), a becslés törölhető – a számlák, befizetések és egyenlegek nem változnak.</div>
             <div class="ellgombok"><button type="button" class="linkgomb" data-lemond="${esc(f.sid)}" data-varva="${esc(kk.varva)}" data-tol="${esc(kk.tol || "")}" data-ig="${esc(kk.ig || "")}" data-osszeg="${esc(String(kk.dij ?? ""))}"
               data-szoveg="${esc(`${f.nev}: ${kk.tol ? `${fejNap(kk.tol)} – ${fejNap(kk.ig)}, ` : ""}${ft(kk.dij)}`)}">Nem jön számla – törlés…</button></div>` : "" });
-      // Automatikusan rendezett ki nem számlázott tételek (egy későbbi számla elszámolta) – 30 napig tájékoztatásul.
+      // Automatikusan rendezett várt számla (egy társfiók későbbi számlája elszámolta) – 30 napig tájékoztatásul.
+      // 2.4.5: az úton lévő, saját számítású számla rendezése nem jelenik meg – arra az időszakra számla jött, a sor tárgytalan.
       for (const r of f.auto_rendezett || []) {
-        if (!r.rogzitve || Date.now() - new Date(r.rogzitve).getTime() > 30 * 864e5) continue;
-        const mit = r.fajta === "uton" ? `a ${fejNap(r.tol)} – ${fejNap(r.ig)} közötti, saját számítású számla` : `a ${nap(r.kovetkezo_datum)} körül várt számla`;
+        if (r.fajta === "uton" || !r.rogzitve || Date.now() - new Date(r.rogzitve).getTime() > 30 * 864e5) continue;
+        const mit = `a ${nap(r.kovetkezo_datum)} körül várt számla`;
         lista.push({ sid: f.sid, szint: "info", szoveg: `${f.nev}: ${mit} (${ft(r.osszeg)}) nem jött meg – egy későbbi számla (${r.sorszam || ""}) elszámolta, automatikusan rendezve` });
       }
       if (f.ismeretlen_fajlok?.length)
@@ -1458,6 +1459,16 @@ class HuRezsiPanel extends HTMLElement {
     return sorok.length ? `<ul class="esedekes">${sorok.join("")}</ul>` : "";
   }
 
+  _elorevetites(lista) {
+    // 2.4.5: a maradék túlfizetés a további számlákon – melyik számla fedezett, és melyiktől lesz újra fizetendő.
+    if (!lista?.length) return "";
+    const sor = (x) => `<tr><td>${nap(x.datum)} körül<div class="kicsi">díj kb. ${ft(x.dij)} · beszámítás −${ft(x.beszamitas)}</div></td><td>${x.fizetendo ? `<strong>kb. ${ft(x.fizetendo)}</strong>` : "0 Ft"}</td></tr>`;
+    const utolso = lista[lista.length - 1];
+    return `<div class="cimke">A további számlák (előrevetítés) ${info("A megmaradó túlfizetést a szolgáltató a következő számlákon sorban beszámítja. A díj a következő számla becslése, ezért ez tájékoztató – a díj vagy a fogyasztás változásával módosul.")}</div>
+      <div class="tablagorgeto"><table class="bontas"><tbody>${lista.map(sor).join("")}</tbody></table></div>
+      ${utolso.fizetendo ? `<div class="kicsi">A túlfizetés a ${nap(utolso.datum)} körüli számlán fogy el – onnantól újra a teljes díj fizetendő.</div>` : `<div class="kicsi">Utána is marad túlfizetés: ${ft(utolso.marad)}.</div>`}`;
+  }
+
   _fiok(f) {
     // A túlfizetés beszámítása a következő számlába (ha van): a kártya több helyén is kell.
     const kovB = f.beszamitas?.szamlak?.[0];
@@ -1689,15 +1700,27 @@ class HuRezsiPanel extends HTMLElement {
     // Hol tartok a keretben?
     if (f.keret && f.keret.osszes > 0) {
       const arany = Math.min(100, (100 * f.keret.felhasznalt) / f.keret.osszes);
+      // 2.4.5: villanynál a napi arányos keret két elszámolási pont közötti időszakra jár – a felirat megmondja, melyikre.
+      const kIdo = (() => {
+        const fo = f.fejlec?.folyo;
+        if (f.kozmu !== "villany" || f.keret.mod !== "idoszak" || !fo?.tol || !fo?.ig) return "";
+        const tav = f.elszamolas_mod === "tavleolvasas";
+        const dikt = !tav && (f.elszamolas_mod === "diktalas" || f.fejlec?.kovetkezo?.forras === "diktalas");
+        const mit = tav ? "a hónapra" : dikt ? `diktálástól diktálásig, ${fo.napok} nap` : `a számlázási időszakra, ${fo.napok} nap`;
+        const mag = tav ? "Távleolvasásnál a szolgáltató naptári hónaponként számol el: a keret a hónap 1-jétől az utolsó napjáig jár, napi 6,91 kWh (2 523 kWh/év ÷ 365) × a hónap napjai."
+          : dikt ? "Diktálásnál az elszámolási időszak a diktált állástól a következő diktálásig tart; erre az időszakra jár napi 6,91 kWh (2 523 kWh/év ÷ 365) × az időszak napjai."
+          : "Átalánynál az időszak a legutóbbi számlából számolt számlázási időszak; erre jár napi 6,91 kWh (2 523 kWh/év ÷ 365) × az időszak napjai.";
+        return ` · ${fejNap(fo.tol)} – ${fejNap(fo.ig)} (${mit}) ${info(mag)}`;
+      })();
       blokkok.push(`
         <div class="keret">
-          <div class="cimke">${a2 ? `Kedvezményes keret – csúcs + völgy együtt ${info("Az A2 mérési pont egy 2 523 kWh/év kerete a két zónára közösen jár; a Rezsikövető a zónák között a fogyasztásuk arányában osztja meg.")}`
-            : f.idenyszakok ? "Nyári (1.82) rezsicsökkentett keret – a téli H-árra nincs keret"
+          <div class="cimke">${a2 ? `Kedvezményes keret – csúcs + völgy együtt ${info("Az A2 mérési pont egy 2 523 kWh/év kerete a két zónára közösen jár; a Rezsikövető a zónák között a fogyasztásuk arányában osztja meg.")}${kIdo}`
+            : f.idenyszakok ? `Nyári (1.82) rezsicsökkentett keret – a téli H-árra nincs keret${kIdo}`
             : f.keret.mod === "eves" ? `Éves kedvezményes keret${f.keret.ev_tol ? ` (${nap(f.keret.ev_tol)}-tól)` : ""} ${info(f.kozmu === "gaz"
               ? "Az éves kedvezményes keret (63 645 MJ) és az év elejétől ténylegesen felhasznált mennyiség – a mérőállás-szenzorból, ennek híján a rögzített mérőállásokból. Átalánynál az év az éves elszámoló leolvasással, diktálásnál a kedvezményes évvel (augusztus 1.) indul."
               : "Átalánynál (egyenletes részszámla) a keret éves: a csík az elszámolási év elejétől felhasznált mennyiséget mutatja a teljes éves kerethez képest.")}`
             : f.keret.mod === "havi_sulyozott" ? `Kedvezményes keret – e számla (havonta súlyozott) ${info("Diktálásnál az MVM a gáz éves 63 645 MJ-os keretét hónapokra súlyozva adja (télen több, nyáron kevesebb; pl. január 12 365, július 512 MJ). Az e havi számla napjaira jutó rész; a ki nem használt keret a kedvezményes évben (aug. 1. – júl. 31.) később jár.")}`
-            : "Kedvezményes keret"}</div>
+            : `Kedvezményes keret${kIdo}`}</div>
           <div class="sav"><div class="toltes ${arany >= 100 ? "tele" : arany > 80 ? "kozel" : ""}" style="width:${arany}%"></div></div>
           <div class="kicsi">${szam(f.keret.felhasznalt, f.keret.egyseg)} / ${szam(f.keret.osszes, f.keret.egyseg)} · hátra ${szam(f.keret.hatralevo, f.keret.egyseg)}
           ${f.keret.atlepes ? ` · <span class="figyszoveg">elfogy ${nap(f.keret.atlepes)} körül</span>` : ""}</div>
@@ -1720,7 +1743,8 @@ class HuRezsiPanel extends HTMLElement {
             <tr><td>A számlán várható végösszeg</td><td class="${kovB.szamlan < 0 ? "minuszft" : ""}">${ft(kovB.szamlan)}</td></tr>
             <tr><td><strong>Fizetendő</strong></td><td><strong>${kovB.fizetendo ? ft(kovB.fizetendo) : "0 Ft – nincs fizetendő"}</strong></td></tr>
           </tbody></table></div>
-          ${marad ? `<div class="kicsi">A számla után megmaradó túlfizetés: ${ft(marad)} – a következő számlákon számítják be.</div>` : ""}</div>`);
+          ${marad ? `<div class="kicsi">A számla után megmaradó túlfizetés: ${ft(marad)} – a következő számlákon számítják be.</div>` : ""}
+          ${this._elorevetites(f.beszamitas.elorevetites)}</div>`);
     }
     // Lezárt időszak, amelyre még nem jött számla (pl. új fiók): becsült összeggel.
     if (f.uton_szamlak?.length) {

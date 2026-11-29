@@ -1,5 +1,39 @@
 # Változások
 
+## Rezsikövető 2.4.5 – 2026-11-29
+
+- **Villany: a kedvezményes keret időszaka a feliratban.** A napi arányos keret (6,91 kWh/nap) két elszámolási pont
+  közötti időszakra jár; a kártya eddig csak „Kedvezményes keret”-et írt. Most: távleolvasásnál „a hónapra” (1-jétől
+  a hónap végéig), diktálásnál „diktálástól diktálásig”, átalánynál „a számlázási időszakra” (a számlából számolt
+  időszak), dátumokkal, napszámmal és (i) magyarázattal. A számítás nem változott.
+
+- **Nincs tárgytalan „nem jött meg” sor.** Ha egy lezárt időszakra saját számítású számlát várt, és azt egy később
+  érkezett számla elszámolta, a panel eddig 30 napig kiírta, hogy „… saját számítású számla nem jött meg – egy későbbi
+  számla elszámolta, automatikusan rendezve”. Arra az időszakra számla jött, ezért ez a sor már nem jelenik meg
+  (a rendezés maga változatlan).
+
+- **Távhő (HVSZ): korábbi túlfizetésből rendezett számla.** Ha a számlán a bruttó számlaérték alatt „Túlfizetés
+  beszámítása” sor áll, a beolvasó a PDF-ből kiolvassa: a számla saját értéke a bruttó számlaérték marad, a fizetendő
+  a „Fizetendő összeg összesen” (pl. 0 Ft), és a beszámítás a számla tételei között látszik – ahogy az MVM
+  gázszámla túlfizetés-sora. Eddig az XML-ben csak a bruttó szerepel, ezért a teljes összeget fizetendőnek vette.
+
+- **Távhő: a túlfizetés lekövetése a következő számlákon.** A fűtési idény utáni elszámoló jóváírás (pl. −22 137 Ft)
+  után a szolgáltató a következő részszámlákon sorban beszámítja a túlfizetést, ezek fizetendője 0 Ft. Eddig:
+  - a 0 Ft fizetendőjű számlát a számlázási ütem nem számolta megérkezettnek, ezért a következő számlát hamisan
+    „elmaradt”-nak jelezte (az elszámoló számla utáni hónapra);
+  - a beszámítás csak a következő egy számlát mutatta. Most a megmaradó túlfizetés a további számlákra is előre van
+    vetítve, és kiírja, melyik számlán fogy el – onnantól újra a teljes díj fizetendő.
+- **Távhő: a havi hődíj-átalány a legutóbbi részszámláról.** A szolgáltató minden fűtési idényre új átalányt állapít
+  meg (pl. 2,0939 → 0,4022 GJ/hó); a várható díj most a legutóbbi, hődíjat tartalmazó részszámla GJ-jével számol, a
+  fiók beállítása csak számla híján számít. Eddig a régi átalánnyal a várható havi díj kétszerese lett a valósnak.
+- **Távhő (HVSZ): nincs számlánkénti 1 m³-es minimum.** A HVSZ 0 m³ melegvíznél nem számláz melegvizet (szeptemberi
+  számla: csak alapdíjak), ezért a becslés sem tesz hozzá 1 m³-t. A vízszolgáltatóknál a minimum marad.
+
+- **Számlák sorrendje a szerveren is.** A fiók Számlák listáját a szerver is a panellal azonos módon rendezi
+  (kelte, azonos keltén az elszámolt időszak vége, végül a sorszám számként), és így választja ki a legutóbbi 24
+  számlát is. Eddig a szerver csak a kelte szerint rendezett, azonos keltén a tárolási sorrend döntött – egy régi,
+  gyorsítótárból betöltött panel ezért még a régi sorrendet mutatta.
+
 ## Rezsikövető 2.4.4 – 2026-11-23
 
 - **Díj-beállítás módosítása után újraszámolt lezárt időszakok.** Ha a fiók szolgáltatóját (területét),

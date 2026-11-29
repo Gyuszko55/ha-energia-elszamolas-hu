@@ -734,6 +734,29 @@ def test_hvsz_pdf_folyoszamla_es_elszamolo_idoszak():
 
 
 
+def test_hvsz_pdf_tulfizetes_beszamitasa():
+    """HVSZ részszámla korábbi túlfizetésből rendezve: a bruttó számlaérték a számla saját értéke, alatta a „Túlfizetés
+    beszámítása” sor, a fizetendő 0 – az XML-ben csak a bruttó van (szintetikus szöveg, layout-oszlopokkal)."""
+    from szamlak import Szamla, hvsz_pdf
+    sz = Szamla(forras="hvsz", sorszam="H2/2026/1", kelte=date(2026, 11, 12), osszeg=D("5280"), tipus="resz", fajl="z.xml",
+                szamlaertek=D("5280"))
+    hvsz_pdf(sz, "  Bruttó számlaérték összesen* (Ft)                                         5.280,00\n"
+                 "  Túlfizetés beszámítása                                                   -5.280,00\n"
+                 "    ÁFA összesítő (Ft)          5 % adóalap        27 % adóalap         Összesen\n"
+                 "Adómentes   ÁFA körön kívüli    5 % adó    27 % adó    Összesen               5.280,00\n"
+                 "  Fizetendő összeg összesen (Ft)                                                0,00\n"
+                 "A nyilvántartás szerinti folyószámla-egyenlege a számla kibocsátásakor       -13.292  Ft.\n")
+    assert sz.szamlaertek == D("5280") and sz.osszeg == D(0)
+    assert sz.egyeb_tetelek == [("Túlfizetés beszámítása", D("-5280"))] and sz.folyoszamla == D("-13292")
+    # beszámítás nélkül az ÁFA-összesítő „Összesen” sora nem tétel, a fizetendő marad
+    sima = Szamla(forras="hvsz", sorszam="H3", kelte=date(2026, 9, 8), osszeg=D("494"), tipus="resz", fajl="w.xml",
+                  szamlaertek=D("494"))
+    hvsz_pdf(sima, "  Bruttó számlaérték összesen* (Ft)          494,00\n"
+                   "Adómentes   ÁFA körön kívüli    27 % adó    Összesen     494,00\n"
+                   "    ÁFA összesítő (Ft)\n  Fizetendő összeg összesen (Ft)          494,00\n")
+    assert sima.egyeb_tetelek == [] and sima.osszeg == D("494")
+
+
 def test_telekom_pdf_xml_nelkul():
     """Telekom összevont számla PDF-ből (pdftotext-layout; az ő/ű helyett õ/û is jöhet) – szintetikus szöveg."""
     from datetime import date

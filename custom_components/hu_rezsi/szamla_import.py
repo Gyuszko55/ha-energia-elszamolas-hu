@@ -601,6 +601,11 @@ def _honap_mulva(d: date, honap: int) -> date:
     return d.replace(year=ev, month=ho, day=min(d.day, calendar.monthrange(ev, ho)[1]))
 
 
+def honap_mulva(d: date, n: int) -> date:
+    """n hónappal később, a hónap végére szorítva (a koordinátor előrevetítéséhez)."""
+    return _honap_mulva(d, n)
+
+
 def lemondott_datumok(tarolt: dict[str, Any]) -> set[str]:
     """A lemondott várt számlák (várt kelte, ISO) – csak a legutóbbi valódi számla utániak számítanak: ha azóta jött
     számla, a várt számla innen újraszámolódik, a régi lemondás hatástalan."""
@@ -628,6 +633,16 @@ def esedekes(
     )
     if not sz:
         return None
+    # 2.4.5: a 0 Ft fizetendőjű számla (pl. túlfizetés beszámításával) is megérkezett számla – az ütem tőle számol,
+    # különben az utolsó nem nulla számlától számolt következő számla hamisan „elmaradt” lenne.
+    nullak = sorted((_d(x["kelte"]), Decimal(0), k) for k, x in (tarolt.get("szamlak") or {}).items()
+                    if x.get("osszeg") is not None and Decimal(str(x["osszeg"])) == 0 and x.get("kelte")
+                    and x.get("tipus") != "storno")
+    if nullak and nullak[-1][0] > sz[-1][0]:
+        sz = sorted([*sz, *nullak])
+        utolso_nem_nulla = next(x for _, x, _ in reversed(sz) if x != 0)
+    else:
+        utolso_nem_nulla = sz[-1][1]
     if not periodus_honap:
         utolsok = sz[-5:]
         kozok = sorted((b[0] - a[0]).days for a, b in zip(utolsok, utolsok[1:]))
@@ -643,7 +658,7 @@ def esedekes(
         n += 1
         kovetkezo = _honap_mulva(alap, periodus_honap * n)  # a hónap vége ne csússzon (aug. 31. → okt. 31.)
     elmaradt = kovetkezo < ho_eleje
-    osszeg = Decimal(varhato_osszeg) if varhato_osszeg is not None else sz[-1][1]
+    osszeg = Decimal(varhato_osszeg) if varhato_osszeg is not None else utolso_nem_nulla
     e_havi_varhato = osszeg if (ho_eleje <= kovetkezo < ho_vege) else (osszeg if elmaradt else Decimal(0))
     return {
         "periodus_honap": periodus_honap,

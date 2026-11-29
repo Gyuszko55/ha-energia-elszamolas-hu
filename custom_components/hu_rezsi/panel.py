@@ -34,7 +34,7 @@ from .const import (
 from .ai_tajekoztato import ws_ai_tajekoztato
 from .fejlec import fejlec
 from .szamla_import import lemondott_datumok
-from .modell import szelet_dict
+from .modell import szamla_sorrend_kulcs, szelet_dict
 from .varhato_szamlak import varhato_szamlak
 from .sensor import idenyszakok
 
@@ -397,7 +397,7 @@ def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str,
             "atalany_mennyiseg", "diktalasi_ablak", "kovetkezo_leolvasas", "kovetkezo_diktalas", "elszamolt_kwh",
             "elszamolt_gaz", "elszamolt_viz", "kovetkezo_resz_m3", "megjegyzes", "hatarido",
         )}, "fizetes": fiz.get(k)} for k, v in (koord.javitott_szamlak(sid) if hasattr(koord, "javitott_szamlak") else tarolt.get("szamlak") or {}).items()),
-        key=lambda x: x["kelte"], reverse=True,
+        key=szamla_sorrend_kulcs, reverse=True,  # felül a legújabb (kelte, időszak vége, sorszám) – a panellal azonos
     )[:24]
     # A felhasználó jóváhagyásával lemondott várt számlák (a legutóbbi valódi számla utániak; ld. szamla_import).
     lemondott = lemondott_datumok(tarolt)
