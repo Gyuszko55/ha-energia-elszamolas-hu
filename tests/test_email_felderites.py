@@ -414,7 +414,7 @@ def test_meros_ajanlat_elotolti_a_fiok_varazslot(tmp_path, monkeypatch):
     o.koord.tarolo.adat["email_felderites"] = {"ajanlatok": [{"id": "mvm_gaz|G", "pf": "PF1", "kozmu": "gaz", "nev": "MVM gázszámla",
                                                                "szolgaltatok": ["mvm_next"]}]}
     r = asyncio.run(o.figyelo.valasz("ajanlat", "mvm_gaz|G", "letrehoz"))
-    assert r == {"navigal": "/config/integrations/integration/hu_rezsi"}
+    assert r == {"varazslo": "E1", "navigal": "/config/integrations/integration/hu_rezsi"}
     assert o.hass.data["hu_rezsi"]["elotoltes"]["E1"]["kozmu"] == "gaz"
     assert asyncio.run(o.figyelo.valasz("ajanlat", "mvm_gaz|G", "nem_kell")) == {}
     assert o.koord.tarolo.adat["email_felderites"]["mellozott"] == ["mvm_gaz|G"]

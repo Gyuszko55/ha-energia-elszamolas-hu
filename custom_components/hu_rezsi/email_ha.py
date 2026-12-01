@@ -279,6 +279,9 @@ class EmailFigyelo:
         for sid in postafiokok(self.entry):
             if sid not in self._allapotok():  # új postafiók (pl. a beállító felületről): felderítés
                 self.allapot(sid)["felderites_kell"] = True
+            elif self._elavult_felderites(sid):  # régebbi felismerővel készült ajánlat / kérdés: újra
+                _LOGGER.debug("Postafiók %s: a felderítés régebbi felismerővel készült, újrafut", sid)
+                self.allapot(sid)["felderites_kell"] = True
         indulo = not self.hass.is_running  # HA-indulás (vagy csak az otthon újratöltése futó HA-n)
 
         async def _idozitett(_most: datetime | None = None) -> None:
@@ -301,6 +304,16 @@ class EmailFigyelo:
 
         self.entry.async_on_unload(async_at_started(self.hass, _indulaskor))
         self.entry.async_on_unload(async_track_time_interval(self.hass, _hatter, timedelta(hours=EMAIL_ATNEZES_ORA)))
+
+    def _elavult_felderites(self, sid: str) -> bool:
+        """A postafiók felderítése régebbi felismerővel készült, és hagyott maga után ajánlatot vagy kérdést."""
+        f = self.allapot(sid).get("felderites") or {}
+        if not f or f.get("hiba") or int(f.get("felismero") or 1) >= es.FELISMERO_VERZIO:
+            return False
+        if "email_felderites" not in self.koord.tarolo.adat:
+            return False
+        h = self.haztartas()
+        return any(k.get("pf") == sid for k in [*h.get("ajanlatok", []), *h.get("kerdesek", [])])
 
     def _teendo_van(self) -> bool:
         pfk = postafiokok(self.entry)
@@ -469,6 +482,7 @@ class EmailFigyelo:
                 "osszekotve": [{"sid": k, "nev": v["nev"], "szamlak": v["szamlak"], "tipusok": v["tipusok"]} for k, v in fe.osszekot.items()],
                 "mar_bekotve": [{"sid": k, "nev": v["nev"], "szamlak": v["szamlak"], "tipusok": v["tipusok"]} for k, v in fe.mar_bekotve.items()],
                 "kerdesek": len(fe.kerdesek), "ajanlatok": len(fe.ajanlatok), "reszleges": fe.reszleges,
+                "felismero": es.FELISMERO_VERZIO,
             }
             all_.pop("felderites_kell", None)
             if frissit:
@@ -588,7 +602,7 @@ class EmailFigyelo:
             # Mérős közmű: a fiók-varázsló kell (mérő, kezdőállás) – előtöltve nyílik a „Fiók hozzáadása”.
             self.hass.data.setdefault(DOMAIN, {}).setdefault("elotoltes", {})[self.entry.entry_id] = {
                 CONF_KOZMU: a.get("kozmu"), CONF_SZOLGALTATO: szolg, "pf": a["pf"], "nev": a.get("nev"), "id": azon}
-            return {"navigal": INTEGRACIO_OLDAL}
+            return {"varazslo": self.entry.entry_id, "navigal": INTEGRACIO_OLDAL}  # 2.4.9: a panel maga nyitja; tartalék: az oldal
         raise ValueError("Ismeretlen művelet.")
 
     def _hiba(self, sid: str, sub: ConfigSubentry, err: es.EmailHiba) -> None:

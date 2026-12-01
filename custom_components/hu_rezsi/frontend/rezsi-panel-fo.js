@@ -476,6 +476,7 @@ class HuRezsiPanel extends HTMLElement {
         el.closest(".emailkartya, .emailuzenet, .emailgombok")?.querySelectorAll("button").forEach((b) => (b.disabled = true));
         try {
           const v = await this._hass.callWS({ type: "hu_rezsi/email_valasz", entry_id, tipus, azon, ertek });
+          if (v?.varazslo && (await this._fiokVarazslo(v.varazslo))) return;
           if (v?.navigal) {
             window.alert("A fiók-varázsló előtöltve vár: a megnyíló oldalon az otthonod ⋮ menüjében válaszd a „Fiók hozzáadása” pontot (a közmű és a szolgáltató már be lesz állítva; a mérő adatait add meg). A számlái ezután maguktól ide jönnek.");
             history.pushState(null, "", v.navigal);
@@ -2006,6 +2007,137 @@ class HuRezsiPanel extends HTMLElement {
   _navigal(utvonal) {
     history.pushState(null, "", utvonal);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  // 2.4.9: a „Fiók létrehozása” (e-mailben talált, fiók nélküli szolgáltató) gomb a fiók-varázslót itt, a panelen
+  // nyitja meg (a HA saját ha-form űrlapjával, a subentry-flow REST-végpontján át). A HA nem ad útvonalat, amely a
+  // varázslót közvetlenül nyitná; ha a ha-form nem tölthető be, false → a régi út (integráció oldala, ⋮ menü).
+  // Nem modális <dialog>: a dátummezők a HA saját választó-ablakát nyitják, annak a panel fölött kell lennie.
+  async _fiokVarazslo(entryId) {
+    const hass = this._hass;
+    try {
+      if (!customElements.get("ha-form")) {
+        const h = await window.loadCardHelpers?.();
+        const kartya = await h?.createCardElement({ type: "entities", entities: [] });
+        await kartya?.constructor?.getConfigElement?.();
+        await Promise.race([customElements.whenDefined("ha-form"), new Promise((r) => setTimeout(r, 3000))]);
+      }
+      if (!customElements.get("ha-form") || !hass.loadBackendTranslation) return false;
+    } catch (e) {
+      return false;
+    }
+    const loc = (await hass.loadBackendTranslation("config_subentries", "hu_rezsi")) || hass.localize;
+    const kulcs = "component.hu_rezsi.config_subentries.fiok";
+    const kezdo = (schema, adat = {}) => {
+      const ki = { ...adat };
+      for (const m of schema || []) {
+        if (m.type === "expandable") ki[m.name] = kezdo(m.schema, ki[m.name] || {});
+        else if (ki[m.name] === undefined) {
+          const v = m.description?.suggested_value ?? m.default;
+          if (v !== undefined) ki[m.name] = v;
+          else if (m.required && m.selector && "boolean" in m.selector) ki[m.name] = false;
+        }
+      }
+      return ki;
+    };
+    let lepes;
+    try {
+      lepes = await hass.callApi("POST", "config/config_entries/subentries/flow", { handler: [entryId, "fiok"], show_advanced_options: false });
+    } catch (e) {
+      return false;
+    }
+    this.shadowRoot.querySelector("#fiokvarazslo")?.remove();
+    const d = document.createElement("dialog");
+    d.id = "fiokvarazslo";
+    d.dataset.szerkesztett = "1";
+    d.setAttribute("aria-labelledby", "fvcim");
+    d.style.cssText = "position:relative;inset:auto;margin:auto;max-width:560px;width:calc(100% - 32px);max-height:calc(100% - 48px);box-sizing:border-box;"
+      + "overflow:auto;border:none;border-radius:var(--ha-card-border-radius,12px);padding:20px 24px;box-shadow:0 8px 40px rgba(0,0,0,.45);"
+      + "background:var(--card-background-color,#fff);color:var(--primary-text-color)";
+    const hatter = document.createElement("div");
+    // A panel területén (az oldalsáv mellett) középre: a háttér a panel téglalapja, benne az ablak.
+    const t = this.getBoundingClientRect();
+    hatter.style.cssText = `position:fixed;left:${t.left}px;top:${t.top}px;width:${t.width}px;height:${t.height}px;z-index:5;`
+      + "display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)";
+    const bezar = async (torol) => {
+      if (torol && lepes?.flow_id) await hass.callApi("DELETE", `config/config_entries/subentries/flow/${lepes.flow_id}`).catch(() => {});
+      d.close();
+      hatter.remove();
+    };
+    const gomb = (felirat, fo, fn) => {
+      const b = document.createElement("button");
+      b.textContent = felirat;
+      b.style.cssText = "margin-left:8px;padding:8px 16px;border-radius:18px;font:inherit;cursor:pointer;border:1px solid var(--primary-color);"
+        + (fo ? "background:var(--primary-color);color:var(--text-primary-color,#fff)" : "background:transparent;color:var(--primary-color)");
+      b.addEventListener("click", fn);
+      return b;
+    };
+    const rajzol = () => {
+      d.replaceChildren();
+      const cim = document.createElement("h2");
+      cim.id = "fvcim";
+      cim.style.cssText = "margin:0 0 8px;font-size:1.25em;font-weight:500";
+      const alsor = document.createElement("div");
+      alsor.style.cssText = "display:flex;justify-content:flex-end;margin-top:16px";
+      if (lepes.type !== "form") {
+        const kesz = lepes.type === "create_entry";
+        cim.textContent = kesz ? "Fiók létrehozva" : "A fiók nem jött létre";
+        const p = document.createElement("p");
+        p.textContent = kesz
+          ? `A(z) „${lepes.title || ""}” fiók elkészült. A számlái ezután maguktól ide jönnek.`
+          : loc(`${kulcs}.abort.${lepes.reason}`, lepes.description_placeholders || {}) || lepes.reason || "";
+        alsor.append(gomb("Bezárás", true, () => { bezar(false); this._kesoBetolt(1500); }));
+        d.append(cim, p, alsor);
+        return;
+      }
+      const s = `${kulcs}.step.${lepes.step_id}`;
+      const ph = lepes.description_placeholders || {};
+      cim.textContent = loc(`${s}.title`, ph) || "Fiók hozzáadása";
+      d.append(cim);
+      const leiras = loc(`${s}.description`, ph);
+      if (leiras) {
+        const p = document.createElement("p");
+        p.style.cssText = "white-space:pre-line;color:var(--secondary-text-color);margin:0 0 12px";
+        p.textContent = leiras;
+        d.append(p);
+      }
+      const hibak = lepes.errors || {};
+      if (hibak.base) {
+        const p = document.createElement("p");
+        p.style.cssText = "color:var(--error-color,#db4437);margin:0 0 12px";
+        p.textContent = loc(`${kulcs}.error.${hibak.base}`, ph) || hibak.base;
+        d.append(p);
+      }
+      const urlap = document.createElement("ha-form");
+      urlap.hass = hass;
+      urlap.schema = lepes.data_schema || [];
+      urlap.data = kezdo(urlap.schema);
+      urlap.error = Object.fromEntries(Object.entries(hibak).filter(([k]) => k !== "base").map(([k, v]) => [k, loc(`${kulcs}.error.${v}`, ph) || v]));
+      urlap.computeError = (hiba) => hiba;
+      urlap.computeLabel = (m) => loc(m.type === "expandable" ? `${s}.sections.${m.name}.name` : `${s}.data.${m.name}`) || m.name;
+      urlap.computeHelper = (m) => loc(m.type === "expandable" ? `${s}.sections.${m.name}.description` : `${s}.data_description.${m.name}`) || "";
+      urlap.addEventListener("value-changed", (ev) => { urlap.data = ev.detail.value; });
+      d.append(urlap);
+      const tovabb = gomb("Tovább", true, async () => {
+        tovabb.disabled = true;
+        try {
+          lepes = await hass.callApi("POST", `config/config_entries/subentries/flow/${lepes.flow_id}`, urlap.data);
+          rajzol();
+        } catch (e) {
+          tovabb.disabled = false;
+          window.alert(`Nem sikerült: ${e.body?.message || e.message || e}`);
+        }
+      });
+      alsor.append(gomb("Mégse", false, () => bezar(true)), tovabb);
+      d.append(alsor);
+    };
+    rajzol();
+    hatter.addEventListener("click", (ev) => { if (ev.target === hatter) bezar(true); });
+    d.addEventListener("cancel", (ev) => { ev.preventDefault(); bezar(true); });
+    hatter.append(d);
+    this.shadowRoot.append(hatter);
+    d.show();
+    return true;
   }
 
   _menuMuvelet(muvelet, f) {

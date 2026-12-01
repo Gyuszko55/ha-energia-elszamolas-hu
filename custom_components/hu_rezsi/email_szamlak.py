@@ -635,6 +635,10 @@ def _szabad_nev(mappa: Path, nev: str) -> Path:
 
 # ------------------------------------------------------------------------------------------------ tartalom szerinti besorolás
 
+# A tartalom szerinti besorolás (felismerők) verziója. Ha nő, a fiók nélküli ajánlatokat / nyitott kérdéseket
+# hagyó, régebbi felderítés frissítés után magától újrafut (2: a DMRV-számla már nem DAKÖV, #4).
+FELISMERO_VERZIO = 2
+
 # A beolvasó forrása → közmű és a szolgáltató-kulcsok (dijszabasok/szolgaltatok.yaml), amelyek ilyen számlát küldenek.
 # A lakossági villanyszámlát minden elosztói területen az MVM Next állítja ki.
 MVM_VILLANY = frozenset({"mvm_demasz", "eon", "opus_titasz", "elmu", "elmu_emasz"})

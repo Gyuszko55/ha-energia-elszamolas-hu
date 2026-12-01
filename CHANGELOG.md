@@ -1,5 +1,15 @@
 # Változások
 
+## Rezsikövető 2.4.9 – 2026-12-01
+
+- **A „Fiók létrehozása” gomb (e-mailben talált, fiók nélküli szolgáltató) egyből a fiók-varázslót nyitja**, a
+  panelen, előtöltve (közmű, szolgáltató). Eddig az integráció oldalára vitt, ahol az otthon ⋮ menüjéből kellett
+  indítani. Ha a HA űrlapeleme nem tölthető be, marad a régi út (#4).
+- **Frissítés után a régi felderítés ajánlatai / kérdései maguktól újraszámolódnak.** A postafiók felderítése csak
+  egyszer fut (a postafiók felvételekor); ha az még régebbi felismerővel készült és hagyott fiók nélküli ajánlatot vagy
+  nyitott kérdést, indításkor újrafut. Így a 2.4.8 előtti „DAKÖV vízszámlákat találtam” ajánlat egy DMRV-számlára a
+  „Keresés újra” gomb nélkül is helyreáll (#4).
+
 ## Rezsikövető 2.4.8 – 2026-12-01
 
 - **A „Diktáltam a szolgáltatónak” pipa átalányos részszámlás fióknál is látszik**, ha az elszámolási mód nincs
