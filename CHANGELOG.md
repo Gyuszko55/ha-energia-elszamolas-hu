@@ -1,5 +1,16 @@
 # Változások
 
+## Rezsikövető 2.4.7 – 2026-12-01
+
+- **Víz: diktálás utáni számla a szolgáltató módszerével.** Átalányos vízfióknál (pl. DAKÖV, ALFÖLDVÍZ), ha a
+  legutóbbi számla után diktáltál, a következő számla várható összege a diktált állás és a legutóbbi számla szerinti
+  (átalánynál feltételezett) állás különbségének díja – ahogy a szolgáltató számolja –, nem a saját mérésből. A locsolási
+  almérő ugyanígy: az utolsó valódi állás + az átalányszámlák (ivóvíz − csatorna) mennyisége, a diktált almérő-állásig.
+  A kijelzett mennyiség a főmérőé (az almérő a része).
+- **Víz: diktálás nélkül az átalány.** Ha nem diktáltál, a várható a legutóbbi átalányszámla szerinti marad; a
+  korábbi „a közelmúltban diktáltál → becsült diktálásos számla” szabály csak áramnál és gáznál él. Ha megjött a
+  számla, a fizetendő a számla összege.
+
 ## Rezsikövető 2.4.6 – 2026-12-01
 
 - **Javítva: „TypeError: 'decimal.Decimal' object cannot be interpreted as an integer” a víz kártyán.** Több havonta

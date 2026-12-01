@@ -253,6 +253,33 @@ def _atalany_mennyiseg_szamlan(x: dict[str, Any]) -> Decimal | None:
     return None
 
 
+def _szamla_szerinti_almero(tarolt: dict[str, Any], tol: date, ig: date) -> tuple[Decimal, Decimal] | None:
+    """Víz almérő a diktálás utáni számlához: (számla szerinti állás tol előtt, diktálás napi állás). A számla szerinti állás
+    az átalányszámlák egybefüggő sora előtti utolsó valódi almérő-állás + a sor (ivóvíz − csatorna) mennyisége."""
+    atalanyok = sorted(
+        (i, x["elszamolt_viz"]) for x in (tarolt.get("szamlak") or {}).values()
+        if x.get("tipus") == "resz" and (i := _szamlazott_idoszak(x)) and (x.get("elszamolt_viz") or {}).get("atalany")
+        and x["elszamolt_viz"].get("ivoviz") is not None and x["elszamolt_viz"].get("csatorna") is not None
+    )
+    sor: list[tuple[tuple[date, date], dict[str, Any]]] = []
+    hatar = tol - timedelta(days=1)
+    for i, v in reversed(atalanyok):
+        if i[1] == hatar:
+            sor.insert(0, (i, v))
+            hatar = i[0] - timedelta(days=1)
+        elif i[1] < hatar:
+            break
+    if not sor:
+        return None
+    leolv = [lo for m in tarolt.get("almero_merok") or [] for lo in m.get("leolvasasok", [])]
+    elotte = [(d(lo["datum"]), Decimal(str(lo["allas"]))) for lo in leolv if d(lo["datum"]) <= sor[0][0][0]]
+    aznap = [Decimal(str(lo["allas"])) for lo in leolv if d(lo["datum"]) == ig]
+    if not elotte or not aznap:
+        return None
+    alap = max(elotte)[1] + sum((Decimal(str(v["ivoviz"])) - Decimal(str(v["csatorna"])) for _, v in sor), Decimal(0))
+    return (alap, aznap[-1]) if alap <= aznap[-1] else None
+
+
 def _utolso_elszamolt_viz(tarolt: dict[str, Any]) -> dict[str, Any] | None:
     szamlak = [(x["kelte"], k, x) for k, x in (tarolt.get("szamlak") or {}).items() if x.get("elszamolt_viz")]
     if not szamlak:
@@ -1332,9 +1359,11 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         tavleolv = beallitas.elszamolas_mod(sub.data) == "tavleolvasas"
         # Átalánynál a számla az átalány szerint jön – de ha a legutóbbi számla után diktáltunk, a diktált állás
         # felülírja az átalány mennyiségét: a következő számla a diktált fogyasztás díja.
-        diktalt_e = self._diktalt_szamla(fiok, tarolt, szamlalok) if atalany_e else None
+        diktalt_e = self._diktalt_szamla(fiok, tarolt, szamlalok, most) if atalany_e else None
         dny = None
-        if atalany_e and not diktalt_e:
+        if atalany_e and not diktalt_e and sub.data[CONF_KOZMU] != "viz":
+            # Víznél (DAKÖV, ALFÖLDVÍZ) diktálás nélkül átalányt számláznak: a becsült diktálásos számla csak az áramnál
+            # és a gáznál jár (MVM: havi elszámoló, ill. a közelmúltban diktáltál).
             diktalt_e, dny = self._becsult_diktalt_szamla(fiok, tarolt, szamlalok, most, int(sub.data.get(CONF_SZAMLAZAS_HONAP) or 0) or None)
         if atalany_e and not diktalt_e and not veg and (kozos_ip := self._kozos_szamlazasi_idoszak(sid, tarolt)):
             # MVM közös folyószámla: egy ügyfél áramfiókjait együtt számlázzák – ha a társfiók diktálás szerint számláz,
@@ -2874,7 +2903,9 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             "hibak": hibak,
         }
 
-    def _diktalt_szamla(self, fiok: Fiok, tarolt: dict[str, Any], szamlalok: list[Szamlalo]) -> dict[str, Any] | None:
+    def _diktalt_szamla(
+        self, fiok: Fiok, tarolt: dict[str, Any], szamlalok: list[Szamlalo], most: datetime | None = None
+    ) -> dict[str, Any] | None:
         """Átalánynál: a legutóbbi számla elszámolt időszaka utáni legutolsó diktált (saját) állás szerinti számla –
         a számlázott időszak vége utáni naptól a diktálás napjáig mért fogyasztás díja (alapdíjjal)."""
         idoszakok = [i for x in (tarolt.get("szamlak") or {}).values() if (i := _szamlazott_idoszak(x))]
@@ -2888,6 +2919,9 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         if not diktalt:
             return None
         ig, lo = diktalt[-1]
+        # A szolgáltató a diktált állásból a legutóbbi számlája szerinti (átalánynál feltételezett) állást vonja le – nem a
+        # saját mérésünket: ha a legutóbbi számla átalányos volt, a fogyasztás = diktált állás − számla szerinti állás.
+        szamlalok, alap = self._szamla_szerinti_szamlalok(fiok, tarolt, szamlalok, tol, ig, Decimal(str(lo["allas"])), most or helyi_most())
         try:
             e = szamol(fiok, self.tar, tol, ig, szamlalok, extra_hatarok=elszamolasi_napok(tarolt))
         except (NincsAdat, DijszabasHiba, ValueError) as err:
@@ -2895,8 +2929,32 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             return None
         return {
             "datum": ig.isoformat(), "allas": float(Decimal(str(lo["allas"]))), "tol": tol.isoformat(),
-            "mennyiseg": round(float(e.mennyiseg), 1), "osszeg": int(e.osszesen_ft),
+            # Víz: a locsolási almérő a főmérő része (csak a csatornadíjat csökkenti) – a mennyiség a főmérőé.
+            "mennyiseg": round(float(sum((s.mennyiseg for s in e.szeletek if s.csatorna != "almero"), Decimal(0))), 1),
+            "osszeg": int(e.osszesen_ft),
+            **({"szamla_szerinti_allas": float(alap)} if alap is not None else {}),
         }
+
+    def _szamla_szerinti_szamlalok(
+        self, fiok: Fiok, tarolt: dict[str, Any], szamlalok: list[Szamlalo], tol: date, ig: date, diktalt: Decimal,
+        most: datetime,
+    ) -> tuple[list[Szamlalo], Decimal | None]:
+        """Diktálás utáni számla: ha a legutóbbi (tol előtti napon záruló) számla átalányos volt, a fő csatorna fogyasztása
+        a számla szerinti (feltételezett) állástól a diktált állásig tart. Víz almérőjénél ugyanígy: az almérő utolsó
+        valódi állása + az átalányszámlák (ivóvíz − csatorna) mennyisége, a diktálás napján rögzített almérő-állásig.
+        Ha nincs átalányos előzmény (pl. elszámoló számla valódi állással), a saját mérés marad."""
+        vege = (tol - timedelta(days=1)).isoformat()
+        lanc = [x for x in self._szamla_alapu_allasok(tarolt, most) if x["datum"] == vege]
+        if not lanc or Decimal(str(lanc[-1]["allas"])) > diktalt:
+            return szamlalok, None
+        alap = Decimal(str(lanc[-1]["allas"]))
+        uj = list(szamlalok)
+        t0, t1 = nap_kezdete(tol), nap_kezdete(ig)
+        uj[0] = Szamlalo([Pont(t0, alap, True), Pont(t1, diktalt, True)])
+        szerepek = [c.szerep for c in fiok.csatornak]
+        if "almero" in szerepek and (al := _szamla_szerinti_almero(tarolt, tol, ig)) is not None:
+            uj[szerepek.index("almero")] = Szamlalo([Pont(t0, al[0], True), Pont(t1, al[1], True)])
+        return uj, alap
 
     def _becsult_diktalt_szamla(
         self, fiok: Fiok, tarolt: dict[str, Any], szamlalok: list[Szamlalo], most: datetime, periodus: int | None = None
