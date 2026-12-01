@@ -1,5 +1,12 @@
 # Változások
 
+## Rezsikövető 2.4.6 – 2026-12-01
+
+- **Javítva: „TypeError: 'decimal.Decimal' object cannot be interpreted as an integer” a víz kártyán.** Több havonta
+  számlázó vízszolgáltatónál (pl. ALFÖLDVÍZ, DAKÖV), ha a legutóbbi számlán közölt diktálási időpont már elmúlt, a
+  következő diktálási ablakot a díjszabás szabálya adja. A díjszabás-fájl napjai tizedes számként töltődtek be, a
+  dátumképzés egész számot vár, ezért a fiók nem volt számolható. A napok most egész számmá alakulnak.
+
 ## Rezsikövető 2.4.5 – 2026-11-29
 
 - **Villany: a kedvezményes keret időszaka a feliratban.** A napi arányos keret (6,91 kWh/nap) két elszámolási pont

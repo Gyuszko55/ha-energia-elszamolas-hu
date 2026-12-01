@@ -1385,7 +1385,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 szab = self.tar.felold(_hozzarendeles(fiok, most.date()), most.date(), fiok.szolgaltato, fiok.feluliras).szabalyok.get("diktalas") or {}
             except DijszabasHiba:
                 szab = {}
-            ablak_ = diktalasi_ablak(tarolt, sub.data) or (tuple(szab["ablak"]) if szab.get("ablak") else None)
+            ablak_ = diktalasi_ablak(tarolt, sub.data) or (tuple(int(x) for x in szab["ablak"]) if szab.get("ablak") else None)
             vegek = [x["idoszak"][1] for x in (tarolt.get("szamlak") or {}).values() if x.get("idoszak") and x["idoszak"][1]]
             if szab.get("honap") and ablak_ and vegek:
                 diktalas = utem_szerinti_diktalas(d(max(vegek)), periodus, ablak_, most.date(), szab["honap"])
