@@ -46,7 +46,7 @@ class Meroallas:
 
 @dataclass
 class Szamla:
-    forras: str  # mvm_aram | mvm_gaz | dakov | alfoldviz | mohu | hvsz
+    forras: str  # mvm_aram | mvm_gaz | dakov | dmrv | alfoldviz | mohu | hvsz
     sorszam: str
     kelte: date
     osszeg: Decimal | None  # fizetendő, bruttó (negatív: visszatérítés)
@@ -523,7 +523,8 @@ def dakov_levont(t: str) -> list:
 
 def dakov_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
     t = re.sub(r"[ \t]+", " ", szoveg)
-    if "DAKÖV" not in t and "Víziközmű-szolgáltatás" not in t:
+    if "DAKÖV" not in t:
+        # A „Víziközmű-szolgáltatás” önmagában nem elég: más vízmű (pl. DMRV) számláján is ez áll (#4).
         return None
     sorszam = re.search(r"Számla sorszáma: (\S+)", t)
     kelte = re.search(r"Számla kelte: (\d{4}\.\d{2}\.\d{2})", t)
@@ -563,6 +564,72 @@ def dakov_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
         sz.elszamolt_viz = {
             "ivoviz": Decimal(menny.group(1)), "csatorna": Decimal(menny.group(2)), "atalany": "átalánydíj" in t,
             "idoszak": [_d(ido.group(1)).isoformat(), _d(ido.group(2)).isoformat()] if ido else None,
+        }
+    return sz
+
+
+# --- DMRV Zrt. (Duna Menti Regionális Vízmű; víz, csatorna) – PDF szöveg (layout) --------------------------
+
+_DMRV_DATUM = r"(\d{4}\.\d{2}\.\d{2})"
+# „<mérő> számú vízmérőn mért ivóvíz   2026.02.07 -   381 -   11,000 m3 …”, alatta „fogyasztással arányos díj  2026.03.06  392”.
+_DMRV_MERO = re.compile(
+    r"(\S+) számú vízmérőn mért ivóvíz\s+" + _DMRV_DATUM + r"\s*-\s+(\d+)\s*-[^\n]*\n[^\n]*?" + _DMRV_DATUM + r"\s+(\d+)"
+)
+_DMRV_IDOPONT = re.compile(
+    r"Következő\s+(leolvasás|diktálás) várható időpontja:\s*" + _DMRV_DATUM + r"\s+és\s+" + _DMRV_DATUM
+)
+# „Leolvasás módja: Dikt - fogyasztó által diktált” → a DAKÖV-féle LM-kód (Leol / Dikt / Becs).
+_DMRV_MOD = {"leol": "Leol", "dikt": "Dikt"}
+
+
+def dmrv_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
+    """DMRV Zrt. víziközmű-számla (elszámoló vagy részszámla) a PDF layout-szövegéből."""
+    t = szoveg
+    if "DMRV" not in t or "Víziközmű-szolgáltatás" not in t:
+        return None
+    sorszam = re.search(r"Számla sorszáma:\s*(\S+)", t)
+    kelte = re.search(r"Számla kelte:\s*" + _DMRV_DATUM, t)
+    if not sorszam or not kelte:
+        return None
+    osszeg = re.search(r"Fizetendő összeg:\s*(-?\d[\d ]*?)\s*Ft", t)
+    fej = re.search(r"Víziközmű-szolgáltatás\s+(elszámoló számla|[\w.]*\s*részszámla)", t)
+    idoszak = re.search(r"Elszámolási időszak:[^\n]*\n?\s*" + _DMRV_DATUM + r"\s*-\s*" + _DMRV_DATUM, t)
+    mod = re.search(r"Leolvasás módja:\s*(\w+)", t)
+    lm = _DMRV_MOD.get(mod.group(1).lower()[:4], "Becs") if mod else ""
+    sz = Szamla(
+        forras="dmrv",
+        sorszam=sorszam.group(1),
+        kelte=_d(kelte.group(1)),
+        osszeg=_szam(osszeg.group(1)) if osszeg else None,
+        tipus="elszamolo" if fej and fej.group(1).startswith("elszámoló") else "resz",
+        idoszak=(_d(idoszak.group(1)), _d(idoszak.group(2))) if idoszak else None,
+        fajl=fajl,
+        szamlaertek=_szam(ertek.group(1)) if (ertek := re.search(r"Bruttó számlaérték összesen\**\s+(-?\d[\d ]*?)\s*$", t, re.M)) else None,
+        hatarido=fizetesi_hatarido(t),
+    )
+    # „A nyilvántartás szerinti folyószámla-egyenlege a számla kibocsátásakor: 7.485 Ft” (ezres pont).
+    if folyo := re.search(r"folyószámla-egyenlege a számla kibocsátásakor:\s*(-?\d[\d. ]*?)\s*Ft", t):
+        sz.folyoszamla = _szam(folyo.group(1).replace(".", ""))
+    for m in _DMRV_MERO.finditer(t):
+        mero = mero_azonosito(m.group(1))
+        sz.meroallasok.append(Meroallas(mero, _d(m.group(2)), Decimal(m.group(3)), lm))
+        sz.meroallasok.append(Meroallas(mero, _d(m.group(4)), Decimal(m.group(5)), lm))
+    for m in _DMRV_IDOPONT.finditer(t):
+        par = (_d(m.group(2)), _d(m.group(3)))
+        if m.group(1) == "leolvasás":
+            sz.kovetkezo_leolvasas = par
+        else:
+            sz.kovetkezo_diktalas = par
+    # „A következő leolvasásig kibocsátandó részszámláknál a … gyáriszámú készülékre 13 m3/hó mennyiség kerül kiszámlázásra.”
+    if atl := re.search(r"részszámláknál[^\n]*?készülékre\s+(\d+(?:,\d+)?)\s*m3/hó", t):
+        sz.atalany_mennyiseg = _szam(atl.group(1))
+    menny = re.search(r"Elszámolt mennyiség\s+ivóvíz:\s*(-?\d+)\s*m3\s+szennyvíz:\s*(-?\d+)\s*m3", t)
+    if menny:
+        sz.elszamolt_viz = {
+            "ivoviz": Decimal(menny.group(1)), "csatorna": Decimal(menny.group(2)),
+            # Átalány (becsült / átlag) a részszámlán, ha nem diktáltak és nem olvastak le.
+            "atalany": sz.tipus == "resz" and lm == "Becs",
+            "idoszak": [sz.idoszak[0].isoformat(), sz.idoszak[1].isoformat()] if sz.idoszak else None,
         }
     return sz
 
@@ -1257,7 +1324,8 @@ def _beolvas_fajl(fajl: Path) -> Szamla | None:
                 return mvm_aram_szoveg(sima, fajl.name) or mvm_gaz_szoveg(sima, fajl.name)
             sima = pdf_szoveg(fajl, "plain")
             layout = pdf_szoveg(fajl)
-            return (alfoldviz_szoveg(layout, fajl.name) or dakov_szoveg(layout, fajl.name) or mvm_aram_szoveg(sima, fajl.name)
+            return (alfoldviz_szoveg(layout, fajl.name) or dakov_szoveg(layout, fajl.name) or dmrv_szoveg(layout, fajl.name)
+                    or mvm_aram_szoveg(sima, fajl.name)
                     or mvm_gaz_szoveg(sima, fajl.name) or telekom_pdf(layout, fajl.name) or one_pdf(sima, fajl.name)
                     or sablonnal(sima, layout, fajl.name))
     except Exception as err:  # noqa: BLE001 – egy hibás fájl ne állítsa meg a többit

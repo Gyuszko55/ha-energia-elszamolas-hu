@@ -393,12 +393,15 @@ class FiokFlow(ConfigSubentryFlow):
         tar = await dijszabas_tar(self.hass)
         szolg = [SelectOptionDict(value=k, label=v["nev"]) for k, v in tar.szolgaltatok.items() if kozmu in v.get("kozmu", [])]
         dijsz = [SelectOptionDict(value=k, label=d.nev) for k, d in sorted(tar.dijszabasok.items()) if d.kozmu == kozmu and k != "villany/hmke"]
+        # A szolgáltató saját díjszabása (pl. „viz/dmrv”), ha van és a szolgáltató már ismert (e-mailes előtöltés).
+        sajat_ds = f"{kozmu}/{self._adat.get(CONF_SZOLGALTATO)}"
+        alap_ds = sajat_ds if sajat_ds in tar.dijszabasok else ALAP_DIJSZABAS.get(kozmu, dijsz[0]["value"])
         mezok: dict[Any, Any] = {}
         if self._szerkesztes:
             mezok[vol.Required("nev", default=self._alap("nev", ""))] = TextSelector()
         mezok |= {
             vol.Required(CONF_SZOLGALTATO, default=self._alap(CONF_SZOLGALTATO, szolg[0]["value"])): SelectSelector(SelectSelectorConfig(options=szolg)),
-            vol.Required(CONF_DIJSZABAS, default=self._alap(CONF_DIJSZABAS, ALAP_DIJSZABAS.get(kozmu, dijsz[0]["value"]))): SelectSelector(SelectSelectorConfig(options=dijsz)),
+            vol.Required(CONF_DIJSZABAS, default=self._alap(CONF_DIJSZABAS, alap_ds)): SelectSelector(SelectSelectorConfig(options=dijsz)),
         }
         mezok[vol.Required(CONF_DIJSZABAS_TOL, default=self._alap(CONF_DIJSZABAS_TOL, "2024-01-01"))] = DateSelector()
         return vol.Schema(mezok)

@@ -642,6 +642,7 @@ FORRASOK: dict[str, tuple[str, frozenset[str], str]] = {
     "mvm_aram": ("villany", MVM_VILLANY, "MVM villanyszámla"),
     "mvm_gaz": ("gaz", frozenset({"mvm_next"}), "MVM gázszámla"),
     "dakov": ("viz", frozenset({"dakov"}), "DAKÖV vízszámla"),
+    "dmrv": ("viz", frozenset({"dmrv"}), "DMRV vízszámla"),
     "alfoldviz": ("viz", frozenset({"alfoldviz"}), "ALFÖLDVÍZ vízszámla"),
     "mohu": ("hulladek", frozenset({"mohu"}), "MOHU hulladékszámla"),
     "hvsz": ("tavho", frozenset({"hvsz"}), "HVSZ távhőszámla"),
@@ -650,13 +651,13 @@ FORRASOK: dict[str, tuple[str, frozenset[str], str]] = {
 }
 # A közérthető üzenet alanya: „Az MVM villanyszámlái mostantól e-mailből jönnek a „Villany A1” fiókhoz.”
 FORRAS_ALANY = {
-    "mvm_aram": "Az MVM villanyszámlái", "mvm_gaz": "Az MVM gázszámlái", "dakov": "A DAKÖV vízszámlái",
+    "mvm_aram": "Az MVM villanyszámlái", "mvm_gaz": "Az MVM gázszámlái", "dakov": "A DAKÖV vízszámlái", "dmrv": "A DMRV vízszámlái",
     "alfoldviz": "Az ALFÖLDVÍZ vízszámlái", "mohu": "A MOHU számlái", "hvsz": "A HVSZ távhőszámlái",
     "telekom": "A Telekom számlái", "one": "A One számlái",
 }
 # Az ajánlat-kártya mondata: „Telekom-számlákat találtam, de nincs ilyen fiók.”
 FORRAS_TARGY = {
-    "mvm_aram": "MVM villanyszámlákat", "mvm_gaz": "MVM gázszámlákat", "dakov": "DAKÖV vízszámlákat",
+    "mvm_aram": "MVM villanyszámlákat", "mvm_gaz": "MVM gázszámlákat", "dakov": "DAKÖV vízszámlákat", "dmrv": "DMRV vízszámlákat",
     "alfoldviz": "ALFÖLDVÍZ vízszámlákat", "mohu": "MOHU-számlákat", "hvsz": "HVSZ távhőszámlákat",
     "telekom": "Telekom-számlákat", "one": "One-számlákat",
 }
@@ -1222,6 +1223,15 @@ def _pelda(jelek: list[SzamlaJel]) -> dict[str, Any]:
             "mero": ", ".join(sorted(j.merok)) or j.meresi_pont or None}
 
 
+def rejtett_kulcs(kulcs: str) -> str:
+    """Csoportkulcs a naplóba: a forrás marad, a mérő / mérési pont csak az utolsó 3 karakterével („dakov|…678”) –
+    a felhasználó a naplót nyilvános hibajegybe is bemásolhatja."""
+    forras, _, azon = str(kulcs).partition("|")
+    if not azon:
+        return forras
+    return forras + "|" + ",".join(("…" + x[-3:]) if len(x) > 3 else x for x in azon.split(","))
+
+
 def osztalyoz(jelek: list[SzamlaJel], fiokok: list[AutoFiok], mellozott: set[str] | None = None,
               kezi: set[str] | None = None) -> Felderites:
     """A talált számlák csoportonként (szolgáltató + mérő) besorolva. `mellozott`: a korábban „Egyik sem / Nem
@@ -1232,12 +1242,18 @@ def osztalyoz(jelek: list[SzamlaJel], fiokok: list[AutoFiok], mellozott: set[str
     csoportok: dict[str, list[SzamlaJel]] = {}
     for j in jelek:
         csoportok.setdefault(j.csoport, []).append(j)
+    _LOGGER.debug("Besorolás: %d számla, %d csoport, %d fiók (%d már bekötve), %d mellőzött csoport",
+                  len(jelek), len(csoportok), len(fiokok), len(kezi), len(mellozott))
     for kulcs, cs in sorted(csoportok.items()):
         if kulcs in mellozott:
+            _LOGGER.debug("Besorolás: %s (%d számla) – mellőzve (korábban „Nem kell / Egyik sem”)", rejtett_kulcs(kulcs), len(cs))
             continue
         jel = cs[0]
         jeloltek, ok = tartalom_valasztas(jel, fiokok)
         fiok = egyertelmu(jeloltek, ok)
+        _LOGGER.debug("Besorolás: %s (%d számla, közmű %s) – %s (jelöltek: %d, ok: %s)", rejtett_kulcs(kulcs), len(cs),
+                      jel.kozmu, ("már bekötve" if fiok.sid in kezi else "bekötve") if fiok is not None
+                      else ("kérdés" if jeloltek else "ajánlat (nincs fiók)"), len(jeloltek), ok)
         if fiok is not None:
             cel = f.mar_bekotve if fiok.sid in kezi else f.osszekot
             x = cel.setdefault(fiok.sid, {"nev": fiok.nev, "szamlak": 0, "tipusok": [], "forrasok": []})

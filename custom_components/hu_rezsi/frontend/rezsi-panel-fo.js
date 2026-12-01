@@ -468,7 +468,11 @@ class HuRezsiPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-emailvalasz]").forEach((el) =>
       el.addEventListener("click", async () => {
         // „azon”, nem „id”: az id a WebSocket-üzenet saját sorszáma, azt a HA felülírná.
-        const [entry_id, tipus, azon, ertek] = el.dataset.emailvalasz.split("|");
+        // Az azonosító maga is tartalmazhat „|”-t (csoportkulcs: „forrás|mérő”): az első két és az utolsó rész a többi.
+        const reszek = el.dataset.emailvalasz.split("|");
+        const [entry_id, tipus] = reszek;
+        const ertek = reszek.length > 3 ? reszek[reszek.length - 1] : (reszek[3] ?? "");
+        const azon = reszek.slice(2, Math.max(reszek.length - 1, 3)).join("|");
         el.closest(".emailkartya, .emailuzenet, .emailgombok")?.querySelectorAll("button").forEach((b) => (b.disabled = true));
         try {
           const v = await this._hass.callWS({ type: "hu_rezsi/email_valasz", entry_id, tipus, azon, ertek });
@@ -4530,7 +4534,10 @@ ${mvm ? `<p class="kicsi fszkozos">Közös folyószámla: ${a.fiokok.length} tar
     if (f.napelem_mod && f.napelem_mod !== "nincs") opciok.push(["betaplalas", "Betáplálás (2.8.0)"]);
     form.csatorna.innerHTML = opciok.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
     this.shadowRoot.getElementById("csatsor").style.display = opciok.length > 1 ? "" : "none";
-    this.shadowRoot.getElementById("diktaltsor").style.display = ["diktalas", "atalany"].includes(f.elszamolas_mod) ? "" : "none";
+    // Diktálni diktálásos és átalányos fióknál lehet – az átalányos részszámlás fióknál akkor is, ha az elszámolási mód
+    // nincs megadva (pl. víz: DAKÖV, ALFÖLDVÍZ).
+    this.shadowRoot.getElementById("diktaltsor").style.display =
+      ["diktalas", "atalany"].includes(f.elszamolas_mod) || (f.reszszamlas && !f.fix_dij) ? "" : "none";
     form.diktalt.checked = false;
     // Éves (elszámoló) leolvasás: fix díjas fióknál nincs értelme. A már rögzített állás így utólag is megjelölhető.
     this.shadowRoot.getElementById("evessor").style.display = f.fix_dij ? "none" : "";

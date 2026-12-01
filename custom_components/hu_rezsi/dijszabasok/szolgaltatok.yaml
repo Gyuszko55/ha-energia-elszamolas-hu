@@ -13,6 +13,7 @@ vizmu: {nev: "Helyi vízmű", kozmu: [viz]}
 dakov: {nev: "DAKÖV", kozmu: [viz]}
 alfoldviz: {nev: "ALFÖLDVÍZ Zrt.", kozmu: [viz]}
 drv: {nev: "DRV Zrt. (Dunántúli Regionális Vízmű)", kozmu: [viz]}
+dmrv: {nev: "DMRV Zrt. (Duna Menti Regionális Vízmű)", kozmu: [viz], email_feladok: [dmrvzrt.hu]}
 mohu: {nev: "MOHU", kozmu: [hulladek]}
 hvsz: {nev: "HVSZ Zrt.", kozmu: [tavho]}
 fotav: {nev: "FŐTÁV (Budapesti Közművek)", kozmu: [tavho]}

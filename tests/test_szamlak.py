@@ -827,3 +827,15 @@ def test_kezi_szamla_idoszak_nelkul_az_uton_levo_idoszakot_fedi_le():
     assert kezi_idoszak_potlas(tarolt, uton) is False
     t2 = {"szamlak": {"kezi-2026-09-20-1": {"kelte": "2026-09-20", "osszeg": "1", "tipus": "resz", "kezi": True}}}
     assert kezi_idoszak_potlas(t2, uton) is False and not t2["szamlak"]["kezi-2026-09-20-1"].get("idoszak")
+
+
+def test_mas_vizmu_nem_dakov():
+    """#4: más vízmű (pl. DMRV) „Víziközmű-szolgáltatás elszámoló számla” feliratú PDF-je nem DAKÖV-számla."""
+    t = """ Víziközmű-szolgáltatás elszámoló számla
+    Számla sorszáma: 1234567890
+    Számla kelte: 2026.03.16
+    Fizetendő összeg: 7 485 Ft
+    Elszámolt időszak: 2026.02.07-2026.03.06
+    Másik Vízmű Zrt."""
+    assert dakov_szoveg(t, "x.pdf") is None
+    assert dakov_szoveg(t.replace("Másik Vízmű Zrt.", "DAKÖV"), "x.pdf") is not None

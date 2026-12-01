@@ -1,0 +1,35 @@
+azonosito: viz/dmrv
+nev: "DMRV Zrt. – lakossági víz és csatorna"
+kozmu: viz
+egyseg: m3
+# Duna Menti Regionális Vízmű Zrt. (Vác) – Pest és Nógrád megye.
+# Havi részszámla diktálással („Lakossági víz-és csatornaszolgáltatás, részszámla, diktálásos”), évente leolvasás.
+verziok:
+  - ervenyes_tol: 2026-01-01
+    forras: >-
+      DMRV Zrt. elszámoló számla, 2026-03-16, elszámolási időszak 2026.02.07–03.06 (felhasználói minta, #4):
+      ivóvíz-alapdíj nettó 252,00 Ft/hó, ivóvíz nettó 216,90 Ft/m³, szennyvízelvezetés és -tisztítás alapdíj nettó
+      297,00 Ft/hó, szennyvíz nettó 261,00 Ft/m³, áthárított vízterhelési díj nettó 8,10 Ft/m³ (az elvezetett
+      mennyiségre – a csatornadíjba vonva), ÁFA 27%. A számla végösszege 5 Ft-ra kerekül („Kerekítés”): a számolt
+      összeg ettől legfeljebb 2 Ft-tal eltérhet. A 2026 előtti díjak nem ismertek.
+    ellenorzes:
+      allapot: szamlabol
+      datum: 2026-12-01
+      mivel: "egy DMRV-számla díjtételei (felhasználói minta, #4) – több számlával még nem összevetve"
+    szabalyok:
+      keret: {tipus: nincs}
+      mennyiseg_egesz: true
+      ar: viz_m3
+      csatornadij: {alapertelmezes: be}
+      szamla_kerekites: tetel
+      # Diktálni havonta lehet, a számlán közölt „Következő diktálás várható időpontja” szerint (a mintán a hónap
+      # 5–15-e); a számlán közölt időpont az erősebb.
+      diktalas: {honap: utana, ablak: [5, 15]}
+      alapdij:
+        mod: idoszakonkent     # annyi havi alapdíj, ahány hónap 1-je esik az elszámolt időszakba
+    dijak:
+      alap:                    # NETTÓ Ft
+        afa: 27
+        viz_m3: 216.90
+        csatorna_m3: 269.10    # szennyvíz 261,00 + áthárított vízterhelési díj 8,10
+        alapdij_ho: 549.00     # ivóvíz 252 + szennyvíz 297

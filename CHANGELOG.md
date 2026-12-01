@@ -1,5 +1,27 @@
 # Változások
 
+## Rezsikövető 2.4.8 – 2026-12-01
+
+- **A „Diktáltam a szolgáltatónak” pipa átalányos részszámlás fióknál is látszik**, ha az elszámolási mód nincs
+  megadva (pl. víz: DAKÖV, ALFÖLDVÍZ) – eddig csak „diktálás” / „átalány” módnál jelent meg, így a víz diktálása a
+  panelről nem volt megjelölhető.
+- **Javítva: „Nem sikerült: Ez a kérdés már nem aktuális.” az e-mailes kártyák gombjain** („Fiók létrehozása”, „Nem kell”,
+  a fiók-választó gombok). A számlacsoport azonosítója („forrás|mérő”) maga is tartalmaz „|”-t, a panel a gomb adatait
+  ennél a jelnél bontotta szét, így az azonosító csonkán ment a szerverre (#5).
+- **Javítva: más vízmű számlája nem DAKÖV-számla.** A DAKÖV-felismerő minden „Víziközmű-szolgáltatás” feliratú
+  PDF-et elfogadott, így pl. a DMRV számlája „DAKÖV vízszámla” lett (rossz ajánlat a postafiókban, „másik fiókhoz
+  tartozik” feltöltéskor). Most csak a DAKÖV nevét viselő számla az (#4).
+- **Új szolgáltató: DMRV Zrt. (Duna Menti Regionális Vízmű; víz, csatorna).** Díjszabás `viz/dmrv` (2026: ivóvíz
+  216,90 Ft/m³, szennyvíz 261,00 Ft/m³ + vízterhelési díj 8,10 Ft/m³, alapdíj 252 + 297 Ft/hó, ÁFA 27%), PDF-beolvasó
+  (sorszám, kelte, fizetendő, időszak, elszámoló/rész, mérőállások, elszámolt ivóvíz/szennyvíz, határidő, következő
+  leolvasás és diktálás, leolvasás módja, folyószámla-egyenleg, a részszámlák havi átalány-mennyisége) és e-mailes
+  felismerés („DMRV vízszámlákat találtam”, feladó dmrvzrt.hu). A DMRV a végösszeget 5 Ft-ra kerekíti: a számolt díj
+  ettől legfeljebb 2 Ft-tal eltér (#4).
+- **A fiók-varázsló a szolgáltató saját díjszabását ajánlja**, ha van (pl. e-mailből talált DMRV → `viz/dmrv`).
+- **Beszédesebb debug-napló az e-mailes felderítéshez** (#5): átnézett levelek és felismert számlák száma,
+  csoportonként a forrás és a döntés (bekötve / már bekötve / kérdés / ajánlat / mellőzve), a panel gombjainak kérése
+  és eredménye. A mérőszám a naplóban csak az utolsó 3 jeggyel szerepel, e-mail cím és név nem.
+
 ## Rezsikövető 2.4.7 – 2026-12-01
 
 - **Víz: diktálás utáni számla a szolgáltató módszerével.** Átalányos vízfióknál (pl. DAKÖV, ALFÖLDVÍZ), ha a

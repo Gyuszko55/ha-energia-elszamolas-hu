@@ -193,9 +193,13 @@ def _felderit(pf: es.Postafiok, ma: date, terkep: dict[str, set[str]],
     """Végrehajtó szálon: a postafiók felderítése és a talált számlák besorolása a háztartás fiókjaihoz."""
     allapot: dict[str, Any] = {}
     jelek = es.felderit(pf, ma, terkep, allapot=allapot)
+    _LOGGER.debug("Felderítés: %d levél átnézve, %d számla felismerve%s", allapot.get("levelek", 0), len(jelek),
+                  " (időkorlát: részleges)" if allapot.get("reszleges") else "")
     af = [es.AutoFiok.adatbol(sid, nev, data, tarolt, config_dir, feladok) for sid, nev, data, tarolt, feladok in fiokok]
     fe = es.osztalyoz(jelek, af, mellozott, kezi)
     fe.reszleges = bool(allapot.get("reszleges"))
+    _LOGGER.debug("Felderítés eredménye: %d fiók bekötve, %d már bekötve, %d kérdés, %d ajánlat",
+                  len(fe.osszekot), len(fe.mar_bekotve), len(fe.kerdesek), len(fe.ajanlatok))
     return fe
 
 
@@ -503,6 +507,20 @@ class EmailFigyelo:
         return x
 
     async def valasz(self, tipus: str, azon: str, ertek: str) -> dict[str, Any]:
+        """A panel kártyáinak gombjai – naplózva (debug): a kérés és az eredmény vagy a hiba."""
+        h = self.haztartas()
+        _LOGGER.debug("Panel-válasz: %s %s → %s (nyitott kérdések: %s, ajánlatok: %s)", tipus, es.rejtett_kulcs(azon),
+                      ertek if tipus != "kerdes" or ertek == "egyik_sem" else "fiók",
+                      [es.rejtett_kulcs(k.get("id", "")) for k in h["kerdesek"]], [es.rejtett_kulcs(k.get("id", "")) for k in h["ajanlatok"]])
+        try:
+            eredmeny = await self._valasz(tipus, azon, ertek)
+        except ValueError as err:
+            _LOGGER.debug("Panel-válasz: %s %s – nem sikerült: %s", tipus, es.rejtett_kulcs(azon), err)
+            raise
+        _LOGGER.debug("Panel-válasz: %s %s – kész: %s", tipus, es.rejtett_kulcs(azon), sorted(eredmeny))
+        return eredmeny
+
+    async def _valasz(self, tipus: str, azon: str, ertek: str) -> dict[str, Any]:
         """A panel kártyáinak gombjai. tipus „kerdes”: ertek = a fiók azonosítója vagy „egyik_sem”; „ajanlat”:
         „letrehoz” vagy „nem_kell”; „uzenet”: az üzenetek nyugtázása; „auto”: azon = postafiók – a kézi szűrős
         fiókjai tartalom szerinti besorolásra váltanak (a szűrő tartalék marad)."""
