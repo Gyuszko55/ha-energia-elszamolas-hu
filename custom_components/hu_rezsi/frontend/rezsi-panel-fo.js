@@ -75,7 +75,7 @@ const mvmOsszevon = (fiokok) => {
       esedekes: es.length ? { ...es[0], kovetkezo_datum: kisebb(es.map((x) => x.kovetkezo_datum)), e_havi_osszesen: szam3(es, "e_havi_osszesen"),
         kovetkezo_osszeg: szam3(es, "kovetkezo_osszeg"), elmaradt: es.some((x) => x.elmaradt) } : f0.esedekes,
       fejlec: { ...f0.fejlec,
-        egyenleg: f0.fejlec.egyenleg && { ...f0.fejlec.egyenleg, kozos: MVM_ARAM },
+        egyenleg: (() => { const e = tagok.map((t) => t.fejlec?.egyenleg).find((x) => x && x.osszeg != null) || f0.fejlec.egyenleg; return e && { ...e, kozos: MVM_ARAM, lasd: null }; })(),
         folyo: fo.length ? { ...fo[0], eddig: szam3(fo, "eddig"), varhato: szam3(fo, "varhato"), napi_atlag: szam3(fo, "napi_atlag"), varhato_mert: szam3(fo, "varhato_mert"),
           magyarazat: [...new Set(fo.map((x) => x.magyarazat).filter(Boolean))].join(" ") } : null,
         kovetkezo: kv.length ? { ...kv[0], tol: kisebb(kv.map((x) => x.tol)), kezdet: kisebb(kv.map((x) => x.kezdet || x.tol)), ig: nagyobb(kv.map((x) => x.ig)), dij: szam3(kv, "dij"), fizetendo: szam3(kv, "fizetendo"),
@@ -813,7 +813,7 @@ class HuRezsiPanel extends HTMLElement {
       return `<button type="button" class="csempe${figy.has(f.sid) ? " figy" : ""}" data-lapra="${esc(f.sid)}" data-entry="${esc(h.entry_id)}" title="${esc(f.nev)} – a fiók lapja">
         <div class="csfej"><ha-icon icon="${IKON[f.kozmu] || "mdi:cash"}"></ha-icon><b>${esc(f.nev)}</b>${figy.has(f.sid) ? '<span class="fulpont"></span>' : ""}</div>
         ${f.hiba ? `<div class="kicsi figyszoveg">${esc(f.hiba)}</div>` : `<div class="cscimke">Következő számla</div><div class="csertek">${kov}</div><div class="kicsi">${mikor}</div>
-        <div class="cssor">${ev ? `<span>éves ${elojelFt(ev.egyenleg)}</span>` : ""}${e ? `<span>folyószámla ${elojelFt(-e.osszeg)}</span>` : ""}</div>`}</button>`;
+        <div class="cssor">${ev ? `<span>éves ${elojelFt(ev.egyenleg)}</span>` : ""}${e && e.osszeg != null ? `<span>folyószámla ${elojelFt(-e.osszeg)}</span>` : e?.lasd ? `<span>folyószámla: lásd ${esc(e.lasd)}</span>` : ""}</div>`}</button>`;
     };
     return `${this._osszesito(h)}
       <div class="csempek">${h.fiokok.map(csempe).join("")}</div>
@@ -913,7 +913,10 @@ class HuRezsiPanel extends HTMLElement {
         sub: e == null ? null : Math.abs(e) < 100 ? "kb. nullszaldó" : e > 0 ? `visszajár kb. ${ft(e)}` : `ráfizetés kb. ${ft(-e)}`,
         r: "„Ha ma lenne az elszámolás”: a mért fogyasztás díja és a befizetett átalány, ill. részszámlák különbsége az elszámolási év elejétől." };
     } else c.eves = { s: "na", t: "–", r: "Nincs éves elszámolás." };
-    if (eg) {
+    if (eg && eg.osszeg == null && eg.lasd) {
+      c.foly = { s: "na", t: `lásd ${eg.lasd}`, sub: eg.kozos ? `közös: ${eg.kozos}` : null,
+        r: `Közös folyószámla: egy egyenleg az összes tarifára – a(z) ${eg.lasd} fióknál látszik. Túlfizetés mellett nincs fizetendő.` };
+    } else if (eg) {
       const o = eg.osszeg || 0;
       c.foly = { s: o > 0 ? "tenni" : "ok", t: o === 0 ? "rendezett" : o > 0 ? `tartozás ${ft(o)}` : `túlfizetés ${ft(-o)}`, sub: eg.kozos ? `közös: ${eg.kozos}` : null,
         r: "A folyószámla-kivonat záró egyenlege." + (eg.kozos ? " Közös folyószámla: a befizetés minden számlát kiegyenlít, ezért a fiókok egyenlege együtt látszik." : "") };
@@ -967,7 +970,7 @@ class HuRezsiPanel extends HTMLElement {
           const honnan = kezzel ? "kézzel rögzítve" : x.forr === "ai" ? `AI-val kiolvasva${x.fajl ? ` (${esc(x.fajl)})` : ""}`
             : x.fajl ? `számlafájlból beolvasva (${esc(x.fajl)}${x.fajl === "XML" ? ", Díjnet" : ""})` : "beolvasva";
           const MOD = { dijnet: "Díjnet", beszedes: "beszedési megbízás", utemezett: "állandó átutalás", feltetelezett: "feltételezett", egyenleg: "egyenleg szerint" };
-          const fiz = !x.fiz ? "" : x.fiz.nf ? "nincs fizetendő" : x.fiz.f ? `fizetve${x.fiz.d ? ` ${nap(x.fiz.d)}` : ""}${MOD[x.fiz.m] ? ` (${MOD[x.fiz.m]})` : ""}`
+          const fiz = !x.fiz ? "" : x.fiz.nf ? (x.fiz.fd ? "túlfizetésből rendezve" : "nincs fizetendő") : x.fiz.f ? `fizetve${x.fiz.d ? ` ${nap(x.fiz.d)}` : ""}${MOD[x.fiz.m] ? ` (${MOD[x.fiz.m]})` : ""}`
             : `nincs kifizetve${x.fiz.l ? " – lejárt" : ""}`;
           return `<div><b>Sorszám:</b> ${x.sz ? esc(x.sz) : `nincs${kezzel ? " – kézzel rögzítve" : ""}`}</div>
             <div class="kicsi">${honnan}${x.megj ? ` · megjegyzés: ${esc(x.megj)}` : ""}</div>
@@ -1007,7 +1010,7 @@ class HuRezsiPanel extends HTMLElement {
                 { fiok: x.tag ? `${f.nev} · ${x.tag}` : f.nev, cim: TN[x.tipus] || x.tipus, o: Number(x.osszeg), n: x.kelte, i: x.idoszak, sz: x.sorszam || null,
                   forr: x.forras || null, kezi: !!x.kezi, fajl: x.fajl ? (x.fajl.split(".").pop() || "").toUpperCase() : null, megj: x.megjegyzes || null,
                   hat: x.hatarido || x.fizetes?.hatarido || null, fiz: x.fizetes ? { f: !!x.fizetes.fizetve, d: x.fizetes.datum || null, m: x.fizetes.forras || null,
-                  nf: !!x.fizetes.nincs_fizetendo, l: !!x.fizetes.lejart } : null }, x.tipus === "storno" ? " mxstorno" : ""));
+                  nf: !!x.fizetes.nincs_fizetendo, fd: !!x.fizetes.fedezve, l: !!x.fizetes.lejart } : null }, x.tipus === "storno" ? " mxstorno" : ""));
             if (uton.length && m === maHo) t.push(tetel("tenni", "?", uton[0].osszeg_brutto ?? uton[0].osszeg, { fiok: f.nev, cim: "még nem érkezett számla", o: uton[0].osszeg_brutto ?? uton[0].osszeg, i: [uton[0].kezdet || uton[0].tol, uton[0].ig], uton: true }, " mxvarhato"));
             varh.filter((v) => v.h === m).forEach((v) => t.push(tetel(v.elso ? "becs" : "na", "~", kv.fizetendo ?? kv.dij, { fiok: f.nev, cim: v.elso ? "következő várható számla" : "ütem szerint várható", o: kv.fizetendo ?? kv.dij, n: v.n, var: true }, " mxvarhato")));
             if (dk && dk[0].slice(0, 7) === m) t.push(dkx.kesz
@@ -1068,10 +1071,10 @@ class HuRezsiPanel extends HTMLElement {
         const mikor = k?.kelte ? nap(k.kelte) : f.esedekes?.kovetkezo_datum ? nap(f.esedekes.kovetkezo_datum) : "–";
         return sor(f, [td(`${ft(kov(f))}${k?.kesik ? ' <span class="figyszoveg">késik</span>' : ""}`), td(`${mikor}${f.esedekes?.elmaradt ? ' <span class="figyszoveg">elmaradt</span>' : ""}`),
           td(ft(f.esedekes?.e_havi_osszesen ?? null)), td(u ? `${ft(Number(u.osszeg))} <span class="kicsi">${nap(u.kelte)}</span>` : "–"),
-          td(s ? `${ft(s.eves_osszeg)} <span class="kicsi">(${s.eves_db} db)</span>` : "–"), td(e ? elojelFt(-e.osszeg) : "–")]);
+          td(s ? `${ft(s.eves_osszeg)} <span class="kicsi">(${s.eves_db} db)</span>` : "–"), td(e && e.osszeg != null ? elojelFt(-e.osszeg) : "–")]);
       });
       const lab = [ft(ossz(fiokok.map(kov))), "", ft(ossz(fiokok.map((f) => f.esedekes?.e_havi_osszesen))), "", ft(ossz(fiokok.map((f) => f.szamla_stat?.eves_osszeg))),
-        elojelFt(ossz(fiokok.map((f) => (f.fejlec?.egyenleg ? -f.fejlec.egyenleg.osszeg : null))))];
+        elojelFt(ossz(fiokok.map((f) => (f.fejlec?.egyenleg?.osszeg != null ? -f.fejlec.egyenleg.osszeg : null))))];
       return tabla(["Következő számla", "Várható kelte", "Ebben a hónapban", "Utolsó számla", "Utolsó 12 hónap", "Folyószámla"], sorok, lab,
         "Folyószámla: plusz = túlfizetés (a következő számlákon beszámítják), mínusz = fizetendő.");
     }
@@ -1103,7 +1106,7 @@ class HuRezsiPanel extends HTMLElement {
         if (g) g.tagok.push(f); else csoportok.push({ kozos: k || null, tagok: [f] });
       }
       const ertekek = csoportok.map(({ kozos, tagok }) => {
-        const f0 = tagok[0], e = f0.fejlec?.egyenleg, evek = tagok.map((f) => f.egyenleg).filter(Boolean);
+        const f0 = tagok[0], e = tagok.map((f) => f.fejlec?.egyenleg).find((x) => x && x.osszeg != null), evek = tagok.map((f) => f.egyenleg).filter(Boolean);
         return {
           f: tagok.length > 1 ? { ...f0, nev: MVM_ARAM, tagnevek: tagok.map((t) => t.nev) } : f0, tobb: tagok.length > 1,
           hama: ossz(tagok.map(hama)), egyenleg: ossz(evek.map((v) => v.egyenleg)),
@@ -2349,7 +2352,7 @@ class HuRezsiPanel extends HTMLElement {
     const h = k.dijszabas === "villany/h", o = k.osszesen, u = k.ugyfel || {};
     const ftk = (v) => (v == null ? "–" : ft(v));
     const kw = (v) => (v == null ? "–" : szam(Math.round(v), "kWh"));
-    const fizSzoveg = (z) => (!z ? "–" : z.nincs_fizetendo ? "nincs fizetendő" : z.fizetve ? `${z.datum ? rovidNap(z.datum) : "igen"}${z.forras === "dijnet" ? " (D)" : z.forras === "beszedes" ? " (B)" : z.forras === "utemezett" ? " (Á)" : ""}` : `<span class="lejart">nyitott${z.lejart ? ", lejárt" : ""}</span>`);
+    const fizSzoveg = (z) => (!z ? "–" : z.nincs_fizetendo ? (z.fedezve ? "túlfizetésből" : "nincs fizetendő") : z.fizetve ? `${z.datum ? rovidNap(z.datum) : "igen"}${z.forras === "dijnet" ? " (D)" : z.forras === "beszedes" ? " (B)" : z.forras === "utemezett" ? " (Á)" : ""}` : `<span class="lejart">nyitott${z.lejart ? ", lejárt" : ""}</span>`);
     const TIPN = { resz: "részszámla", elszamolo: "elszámoló", vegszamla: "végszámla", egyeb: "számla", eloiras: "előírás" };
     const bf = k.befizetesek;
     const befSor = (bf?.szamlak || []).map((b) => `<tr><td>${rovidNap(b.kelte)}</td><td class="bal">${esc(b.sorszam)}</td><td class="bal">${TIPN[b.tipus] || esc(b.tipus || "")}</td>
@@ -2788,7 +2791,7 @@ class HuRezsiPanel extends HTMLElement {
       el("kimutreszlet").innerHTML = `<div class="cimke">${esc(f.nev)} – a hónap számlái</div>` + cella[g.cella].map((x) => `<div class="kmsor">
         <b>${esc(x.sorszam)}</b> · ${TIP[x.tipus] || esc(x.tipus || "")}${x.kezi ? " · kézi" : ""} · kelte ${nap(x.kelte)}${x.idoszak ? ` · ${nap(x.idoszak[0])} – ${nap(x.idoszak[1])}` : ""}
         <span class="kicsi">fizetendő ${x.osszeg != null ? fmt(Number(x.osszeg)) : "–"}${x.szamlaertek != null ? ` · számlaérték ${fmt(Number(x.szamlaertek))}` : ""}${x.fizetes?.hatarido ? ` · határidő ${nap(x.fizetes.hatarido)}` : ""}
-          · ${!x.fizetes ? "" : x.fizetes.nincs_fizetendo ? "nincs fizetendő" : x.fizetes.fizetve ? `fizetve ${x.fizetes.datum ? nap(x.fizetes.datum) : ""}${x.fizetes.forras === "dijnet" ? " (Díjnet)" : x.fizetes.forras === "beszedes" ? " (beszedési megbízás)" : x.fizetes.forras === "utemezett" ? " (állandó átutalás)" : ""}` : `<b class="lejart">nincs kifizetve${x.fizetes.lejart ? " – lejárt" : ""}</b>`}</span>${magyaraz(x)}</div>`).join("");
+          · ${!x.fizetes ? "" : x.fizetes.nincs_fizetendo ? (x.fizetes.fedezve ? "túlfizetésből rendezve" : "nincs fizetendő") : x.fizetes.fizetve ? `fizetve ${x.fizetes.datum ? nap(x.fizetes.datum) : ""}${x.fizetes.forras === "dijnet" ? " (Díjnet)" : x.fizetes.forras === "beszedes" ? " (beszedési megbízás)" : x.fizetes.forras === "utemezett" ? " (állandó átutalás)" : ""}` : `<b class="lejart">nincs kifizetve${x.fizetes.lejart ? " – lejárt" : ""}</b>`}</span>${magyaraz(x)}</div>`).join("");
     }
     el("kimutmegj").innerHTML = `A hónap a számla kelte szerint. Az összeg a <b>fizetendő</b>: amit a számla szerint fizetni kellett (elszámolónál a korábbi számlák és a túlfizetés levonása után – mínusz: visszajár), így az összesen a ténylegesen kifizetett összeg. <span class="kmvarh">~narancs</span>: várható, még nem érkezett számla – a Rezsikövető becslése a saját mérésből, a diktált állásból, az átalányból, a fix díjból vagy a várható elszámolásból, a várható kelte hónapjában. <span class="kmjel">E</span> elszámoló számla, <span class="kmnyit">!</span> nincs kifizetve (az utolsó 90 napból). Egy cellára koppintva alatta a számla adatai. A fejléc gombjaival a táblázat kinyomtatható (vagy PDF-be menthető), illetve CSV-be letölthető (Excelben megnyitható).`;
   }
@@ -4126,7 +4129,7 @@ ${mvm ? `<p class="kicsi fszkozos">Közös folyószámla: ${a.fiokok.length} tar
   _fizetesCella(f, x) {
     const z = x.fizetes;
     if (!z) return "–";
-    if (z.nincs_fizetendo) return `<span class="kicsi">nincs fizetendő</span>`;
+    if (z.nincs_fizetendo) return `<span class="kicsi">${z.fedezve ? "túlfizetésből rendezve" : "nincs fizetendő"}</span>`;
     const k = `${f.sid}|${esc(x.sorszam)}`, ki = !f.device_id;
     const allapot = z.fizetve
       ? `<input type="date" class="fizmezo fizdatum" data-fizdatum="${k}" value="${esc(z.datum || "")}" aria-label="Fizetés napja"${ki ? " disabled" : ""}>${z.forras === "dijnet" ? ' <span class="cimkeszalag" title="A Díjnet szerint kifizetve">Díjnet</span>' : z.forras === "beszedes" ? ' <span class="cimkeszalag" title="Csoportos beszedési megbízás / beszámítás: a határidő napján fizetettnek vesszük">beszedés</span>' : z.forras === "utemezett" ? ' <span class="cimkeszalag" title="Állandó átutalás: a beállított napon (munkaszüneti napon az utána következő első munkanapon) fizetettnek vesszük">állandó átutalás</span>' : ""}`
@@ -4155,7 +4158,7 @@ ${mvm ? `<p class="kicsi fszkozos">Közös folyószámla: ${a.fiokok.length} tar
       ["Következő leolvasás", ido(x.kovetkezo_leolvasas)],
       ["Következő diktálás", ido(x.kovetkezo_diktalas) || (x.diktalasi_ablak ? `minden hónap ${x.diktalasi_ablak[0]}–${x.diktalasi_ablak[1]}.` : null)],
       ["Fizetési határidő", x.hatarido ? nap(x.hatarido) : (x.fizetes?.hatarido ? nap(x.fizetes.hatarido) : null)],
-      ["Fizetve", x.fizetes ? (x.fizetes.nincs_fizetendo ? "nincs fizetendő (visszatérítés vagy a folyószámláról rendezve)"
+      ["Fizetve", x.fizetes ? (x.fizetes.nincs_fizetendo ? (x.fizetes.fedezve ? "túlfizetésből rendezve – a közös folyószámla túlfizetése fedezi" : "nincs fizetendő (visszatérítés vagy a folyószámláról rendezve)")
         : x.fizetes.fizetve ? `${x.fizetes.datum ? nap(x.fizetes.datum) : "igen"}${x.fizetes.forras === "dijnet" ? " (Díjnet)" : " (kézzel rögzítve)"}`
         : x.fizetes.lejart ? "nincs – a határidő lejárt" : "még nincs") : null],
       ["Forrás", FORRAS[x.forras] || x.forras],
@@ -5996,7 +5999,7 @@ const STILUS = `
   .fszallapot.all-fizetve { color: var(--success-color, #4caf50); background: color-mix(in srgb, var(--success-color, #4caf50) 14%, transparent); }
   .fszallapot.all-lejart { color: var(--error-color, #db4437); background: color-mix(in srgb, var(--error-color, #db4437) 14%, transparent); }
   .fszallapot.all-nyitott { color: var(--warning-color, #ffa600); background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, transparent); }
-  .fszallapot.all-tulfizetes, .fszallapot.all-beszamitva, .fszallapot.all-nincs { color: var(--info-color, #039be5); background: color-mix(in srgb, var(--info-color, #039be5) 12%, transparent); }
+  .fszallapot.all-tulfizetes, .fszallapot.all-beszamitva, .fszallapot.all-nincs, .fszallapot.all-fedezve { color: var(--info-color, #039be5); background: color-mix(in srgb, var(--info-color, #039be5) 12%, transparent); }
   .fszkimut tr.fszt-varhato td { font-style: italic; color: var(--rezsi-varhato, #c76a00); }
   .fszkozos { margin: 0 0 8px; }
   .fsznyitoszerk { margin-top: 12px; } .fsznyitoszerk summary { cursor: pointer; color: var(--primary-color); }

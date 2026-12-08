@@ -965,6 +965,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         kimenet: dict[str, FiokAllapot] = {}
         valtozott = False
         self._kredit_maradek: dict[tuple[str, ...], Decimal] = {}  # a folyószámla túlfizetése (közös csoportonként) ebben a körben
+        self._beszamitas_varo: list[tuple] = []
         for sid, sub in self.fiokok().items():
             tarolt = self.tarolo.fiok(sid)
             egyseg = EGYSEG[sub.data[CONF_KOZMU]]
@@ -992,7 +993,11 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 except Exception as err:  # noqa: BLE001 – a számlamappa hibája ne állítsa meg a számolást
                     _LOGGER.warning("%s: számlamappa hiba: %s", sub.title, err)
             try:
-                allapot, lezart = await self._fiok(sid, sub, tarolt, most, egyseg)
+                self._halaszt = True  # a túlfizetés beszámítása a kör végén (_beszamitasok)
+                try:
+                    allapot, lezart = await self._fiok(sid, sub, tarolt, most, egyseg)
+                finally:
+                    self._halaszt = False
                 valtozott |= lezart
             except (NincsAdat, DijszabasHiba, KeyError, ValueError) as err:
                 _LOGGER.warning("%s: nem számolható: %s", sub.title, err)
@@ -1030,6 +1035,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                         _LOGGER.exception("A lezárt időszakok újraszámolása nem sikerült (%s)", sid)
 
                 self.config_entry.async_create_background_task(self.hass, ujra(), f"hu_rezsi lezárt újraszámolás {sid}")
+        self._beszamitasok(kimenet)
         # Ki nem számlázott várt számlák automatikus rendezése, ha egy későbbi számla (közös folyószámlán a társfiókoké
         # is) valószínűleg elszámolta; a változás után még egy számolás (a rendezett tétel kimarad).
         try:
@@ -1226,6 +1232,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
     async def _fiok(
         self, sid: str, sub: ConfigSubentry, tarolt: dict[str, Any], most: datetime, egyseg: str
     ) -> tuple[FiokAllapot, bool]:
+        """Egy fiók állapota. self._halaszt (a fő számolásban): a túlfizetés beszámítása a kör végén (_beszamitasok), a közös folyószámla
+        várható számláinak időrendjében; különben (előnézet) azonnal, a kör túlfizetés-maradékának módosítása nélkül."""
         fiok = self._otthon_bazissal(sub, fiok_motorba(dict(sub.data), tarolt))
         mod, nap = beallitas.idoszak_mod(sub.data)
         dhatarok = diktalasi_hatarok(tarolt, mod == "leolvasas") if mod in DIKT_MODOK else None
@@ -1524,7 +1532,14 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                                            and lo["datum"] == fiok.eves_bazis.isoformat()), None),
             "van_szamla": bool(tarolt.get("szamlak")),
         }
-        beszamitas = self._turfizetes_beszamitas(sid, uton, esedekes_e, szamlazasi_e)
+        if getattr(self, "_halaszt", False):
+            # A túlfizetés beszámítása a kör végén, a csoport várható számláinak időrendjében (_beszamitasok).
+            self._beszamitas_varo.append((sid, uton, esedekes_e, szamlazasi_e))
+            beszamitas = None
+        else:
+            mentes = dict(getattr(self, "_kredit_maradek", {}))
+            beszamitas = self._turfizetes_beszamitas(sid, uton, esedekes_e, szamlazasi_e)
+            self._kredit_maradek = mentes
         egyenleg, egyenleg_hiba = None, None
         if beallitas.reszszamlas(sub.data) and not diktalas_szerint:
             try:
@@ -2177,6 +2192,28 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         return {"turfizetes": int(marad + levonva), "levonva": int(levonva), "marad": int(marad), "kozos": k.get("kozos", False),
                 "szamlak": szamlak_, "elorevetites": self._beszamitas_elorevetites(marad, esedekes_e)}
 
+    def _beszamitasok(self, kimenet: dict[str, FiokAllapot]) -> None:
+        """A kör végén a túlfizetés beszámítása a várható számlákba – időrendben: közös folyószámlán (MVM A1 + H) az
+        előbb érkező számla fogyasztja előbb a túlfizetést, akármelyik tarifáé."""
+        def mikor(j: tuple) -> tuple[int, str]:
+            _, uton, es, _sz = j
+            # A már lezárt, még nem érkezett számla jön legelőbb; azon belül (és utána) a várható kelte szerint.
+            return (0 if uton else 1, str(_iso_d((es or {}).get("kovetkezo_datum")) or "9999"))
+
+        for j in sorted(getattr(self, "_beszamitas_varo", []), key=mikor):
+            sid, uton, esedekes_e, szamlazasi_e = j
+            a = kimenet.get(sid)
+            if a is None or a.hiba:
+                continue
+            try:
+                a.beszamitas = self._turfizetes_beszamitas(sid, uton, esedekes_e, szamlazasi_e)
+            except Exception:  # noqa: BLE001 – a beszámítás hibája ne állítsa meg a számolást
+                _LOGGER.exception("A túlfizetés beszámítása nem sikerült (%s)", sid)
+                continue
+            if a.beszamitas and a.szamla_stat is not None:
+                a.szamla_stat = _stat_esedekessel(a.szamla_stat, esedekes_e)
+        self._beszamitas_varo = []
+
     @staticmethod
     def _beszamitas_elorevetites(marad: Decimal, esedekes_e: dict[str, Any] | None) -> list[dict[str, Any]]:
         """2.4.5: a következő számla után megmaradó túlfizetés a további számlákon (ütem szerint, a következő számla
@@ -2200,14 +2237,15 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 break
         return out
 
-    def folyoszamla(self, sid: str, egyutt: bool = False) -> dict[str, Any]:
-        """A fiók (MVM közös folyószámlánál a csoport) folyószámla-kivonata – folyoszamla.kivonat."""
+    def folyoszamla(self, sid: str, egyutt: bool = False, varhato: bool = True) -> dict[str, Any]:
+        """A fiók (MVM közös folyószámlánál a csoport) folyószámla-kivonata – folyoszamla.kivonat. varhato=False: a
+        teljesítés-nézet várható sorai nélkül (belső használatra)."""
         haztartas = {s: (sub.title, self.javitott_szamlak(s)) for s, sub in self.fiokok().items()}
         kozos = folyoszamla_.kozos_csoport(sid, haztartas)
         csoport = kozos if egyutt else [sid]
         fizetesek: dict[str, dict[str, Any]] = {}
         for s in kozos:  # tarifánkénti kivonatnál is: a közös folyószámla átvezetéseihez a másik fiók befizetései kellenek
-            fizetesek |= self.fizetes_allapotok(s)
+            fizetesek |= self._fizetes_nyers(s)
         kezi = [t for s in csoport for t in self.tarolo.fiok(s).get("folyoszamla_tetelek") or []]
         # A számla saját óraállásai; ahol nincsenek (kézi számla), a számlához rögzített mérőállásokból.
         for s in csoport:
@@ -2226,6 +2264,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         egysegek = {s: EGYSEG.get(self.fiokok()[s].data.get(CONF_KOZMU), "") for s in csoport}
         k = folyoszamla_.kivonat(sid, haztartas, fizetesek, self.tarolo.fiok(sid).get("folyoszamla_nyito"), date.today(), kezi,
                                  egysegek, egyutt)
+        if not varhato:
+            return k
         # A még nem érkezett / következő számla (becslés) a túlfizetés beszámításával – a teljesítés-nézet végére.
         varhato = []
         for s in csoport:
@@ -2237,7 +2277,10 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 varhato.append({"fiok": nev, "datum": None, "idoszak": [_iso_d(x.get("tol")), _iso_d(x.get("ig"))],
                                 "osszeg": x.get("osszeg_brutto", x.get("osszeg")), "fizetendo": x.get("osszeg"), "levonva": x.get("levonva")})
             e = a.esedekes or {}
-            if e.get("kovetkezo_osszeg") is not None and not e.get("uton") and not e.get("nincs_tobb") and not (a.uton_szamlak and e.get("kovetkezo_osszeg_brutto") is None and abs(float(e["kovetkezo_osszeg"]) - sum(float(x["osszeg"]) for x in a.uton_szamlak)) < 1):
+            # A következő számla maga a még nem érkezett (úton lévő) számla: egyszer (a beszámítás előtti díjjal vetve össze).
+            uton_dij = sum(float(x.get("osszeg_brutto", x["osszeg"])) for x in a.uton_szamlak or [])
+            if e.get("kovetkezo_osszeg") is not None and not e.get("uton") and not e.get("nincs_tobb") and not (
+                    a.uton_szamlak and abs(float(e.get("kovetkezo_osszeg_brutto", e["kovetkezo_osszeg"])) - uton_dij) < 1):
                 varhato.append({"fiok": nev, "datum": _iso_d(e.get("kovetkezo_datum")), "idoszak": None,
                                 "osszeg": e.get("kovetkezo_osszeg_brutto", e.get("kovetkezo_osszeg")), "fizetendo": e.get("kovetkezo_osszeg"),
                                 "levonva": (int(e["kovetkezo_osszeg_brutto"]) - int(e["kovetkezo_osszeg"])) if e.get("kovetkezo_osszeg_brutto") is not None else None})
@@ -2277,7 +2320,25 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         await self.tarolo.ment()
 
     def fizetes_allapotok(self, sid: str) -> dict[str, dict[str, Any]]:
-        """A fiók minden számlájának pénzügyi teljesítése (fizetes.allapot)."""
+        """A fiók minden számlájának pénzügyi teljesítése (fizetes.allapot). Közös (több tarifás MVM) folyószámlán a
+        befizetés nélkül, a folyószámla túlfizetéséből kiegyenlített számla rendezett: nincs fizetendő, nem lejárt
+        (fedezve: a kiegyenlítés napja)."""
+        allapotok = self._fizetes_nyers(sid)
+        haztartas = {s: (sub.title, self.javitott_szamlak(s)) for s, sub in self.fiokok().items()}
+        if len(folyoszamla_.kozos_csoport(sid, haztartas)) > 1:
+            try:
+                fedezve = self.folyoszamla(sid, egyutt=True, varhato=False)["fedezve"]
+            except Exception:  # noqa: BLE001 – a fedezés hibája ne vigye el a fizetési állapotokat
+                _LOGGER.exception("A közös folyószámla fedezése nem számolható")
+                fedezve = {}
+            for k, nap in fedezve.items():
+                a = allapotok.get(k)
+                if a and not a["fizetve"] and not a["nincs_fizetendo"]:
+                    allapotok[k] = a | {"nincs_fizetendo": True, "lejart": False, "fedezve": nap}
+        return allapotok
+
+    def _fizetes_nyers(self, sid: str) -> dict[str, dict[str, Any]]:
+        """A számlák pénzügyi teljesítése a fizetési adatokból (a folyószámla fedezése nélkül) – a kivonat bemenete."""
         tarolt = self.tarolo.fiok(sid)
         kezi, ma = tarolt.get("fizetesek") or {}, date.today()
         sub = self.fiokok().get(sid)

@@ -363,7 +363,9 @@ def kivonat(
             "szolgaltato_egyenleg": float(_dec(x["folyoszamla"])) if _dec(x.get("folyoszamla")) is not None else None,
         })
         athozott = Decimal(0)
-        for tnev, o in x.get("egyeb_tetelek") or []:
+        # A stornó egyéb sorai (áthozott egyenleg, kötbér, késedelmi kamat) az eredeti számla sorainak előjelfordított
+        # másai: a szolgáltató a folyószámla-tételeket nem veszi vissza (a kötbér jóváírása megmarad) – nem mozgás.
+        for tnev, o in (x.get("egyeb_tetelek") or []) if tip != "storno" else []:
             o = _dec(o)
             if not o:
                 continue
@@ -464,28 +466,46 @@ def kivonat(
                     t["konyveles"] = {"irany": "korabban_erkezett", "osszeg": utan}
                     t["elteres"] = 0
     kiegyenlites(tetelek)
+    # Közös (több tarifás) folyószámlán a befizetés nélküli, de a folyószámla jóváírásából (túlfizetés, jóváíró számla)
+    # kiegyenlített számla rendezett – nincs fizetendő (a közös kivonat szerint, tarifánkénti nézetben is).
+    fedezve: dict[str, str] = {}
+    if len(kozos) > 1:
+        kt = tetelek if egyutt else kivonat(sid, haztartas, fizetesek, nyito_kezi, ma, kezi_tetelek, egysegek, True)["tetelek"]
+        fedezve = fedezett_szamlak(kt)
     if not egyutt and len(kozos) > 1:
         # A számlán közölt folyószámla-egyenleg a közös (több tarifás) egyenleg – egy tarifa kivonatával nem vethető össze.
         for t in tetelek:
             t.pop("elteres", None)
     return {"nev": " + ".join(haztartas[s][0] for s in csoport), "fiokok": csoport, "kozos": tobb,
             "kozos_fiokok": [haztartas[s][0] for s in kozos if s != sid] if not egyutt else [],
-            "nyito": nyito, "tetelek": tetelek, "zaro": float(egyenleg),
+            "nyito": nyito, "tetelek": tetelek, "zaro": float(egyenleg), "fedezve": fedezve,
             "teljesites": teljesites(szamlak, tetelek, ma, [(kk, x, haztartas[s][0]) for s in kozos for kk, x in haztartas[s][1].items()],
-                                     {kk for kk in egy_fiz} | fedezett, egy_hol, sztornozott)}
+                                     {kk for kk in egy_fiz} | fedezett, egy_hol, sztornozott, fedezve,
+                                     float(egyenleg) if egyutt and tobb else None)}
+
+
+def fedezett_szamlak(tetelek: list[dict[str, Any]]) -> dict[str, str]:
+    """A kivonat (kiegyenlites után) befizetés nélkül kiegyenlített terhelő számlái: {sorszám: a kiegyenlítés napja}."""
+    befizetett = {t["sorszam"] for t in tetelek if t["fajta"] == "befizetes"}
+    return {t["sorszam"]: t["kiegyenlitve"] for t in tetelek
+            if t["fajta"] == "szamla" and t["kovetel"] > 0 and t.get("tipus") != "storno" and t.get("kiegyenlitve")
+            and t["sorszam"] not in befizetett}
 
 
 ALLAPOT_NEV = {"fizetve": "fizetve", "nyitott": "nyitott", "lejart": "lejárt", "tulfizetes": "túlfizetés",
                "beszamitva": "beszámítva", "nincs": "nincs fizetendő", "storno": "sztornó",
-               "sztornozva": "sztornózva"}
+               "sztornozva": "sztornózva", "fedezve": "túlfizetésből rendezve"}
 
 
 def teljesites(szamlak: list[tuple], tetelek: list[dict[str, Any]], ma: date, kozos_szamlak: list[tuple] | None = None,
                rendezve: set[str] | None = None, beszamitas_hol: dict[str, str] | None = None,
-               sztornozott: set[str] | None = None) -> dict[str, Any]:
+               sztornozott: set[str] | None = None, fedezve: dict[str, str] | None = None,
+               kozos_zaro: float | None = None) -> dict[str, Any]:
     """A számlák pénzügyi teljesítése: soronként egy számla a fizetendőjével és a befizetésével, állapottal; összesítő.
     A fizetendő a szolgáltató szerinti (a beszámításokkal együtt), ezért közvetlenül a befizetéssel vethető össze.
-    rendezve / beszamitas_hol: a szolgáltató egyenlegéből visszafejtve rendezett számlák, ill. a jóváírások helye."""
+    rendezve / beszamitas_hol: a szolgáltató egyenlegéből visszafejtve rendezett számlák, ill. a jóváírások helye.
+    fedezve: közös folyószámlán a túlfizetésből (jóváírásból) kiegyenlített számlák – nincs fizetendő, nem lejárt.
+    kozos_zaro: a közös folyószámla záró egyenlege (közös nézetben) – a túlfizetés ebből."""
     befiz = {t["sorszam"]: t for t in tetelek if t["fajta"] == "befizetes"}
     # Mínuszos fizetendő beszámítása egy későbbi számlán (egyéb tételként, azonos összeggel).
     kesobbi = [(x.get("kelte") or "", k if fn == szamlak[0][2] else f"{fn} {k}", _dec(o))
@@ -521,6 +541,8 @@ def teljesites(szamlak: list[tuple], tetelek: list[dict[str, Any]], ma: date, ko
             allapot = "nincs"
         elif b or k in (rendezve or ()):
             allapot = "fizetve"
+        elif k in (fedezve or {}):
+            allapot = "fedezve"
         else:
             allapot = "lejart" if hat and hat < ma.isoformat() else "nyitott"
         sor = {
@@ -536,7 +558,7 @@ def teljesites(szamlak: list[tuple], tetelek: list[dict[str, Any]], ma: date, ko
             ossz["szamlazva"] += float(fiz)
             if b:
                 ossz["fizetve"] += b["tartozik"]
-            elif k in (rendezve or ()):
+            elif k in (rendezve or ()) or allapot == "fedezve":
                 pass  # a jóváírás fedezte
             else:
                 ossz["nyitott"] += float(fiz)
@@ -546,4 +568,7 @@ def teljesites(szamlak: list[tuple], tetelek: list[dict[str, Any]], ma: date, ko
     nyitott_tulf = [s for s in sorok if s["allapot"] == "tulfizetes"]
     if nyitott_tulf:
         ossz["tulfizetes"] = -nyitott_tulf[-1]["fizetendo"]
+    if kozos_zaro is not None:
+        # Közös folyószámla: egy egyenleg – túlfizetés mellett nincs nyitott tétel, és fordítva.
+        ossz["tulfizetes"] = max(0.0, -kozos_zaro)
     return {"sorok": sorok, "osszesen": ossz}

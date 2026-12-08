@@ -1,5 +1,20 @@
 # Változások
 
+## Rezsikövető 2.4.11 – 2026-12-08
+
+- **Közös (több tarifás) MVM-folyószámlán túlfizetés mellett nincs fizetendő.** Az A1 és H (vagy más) tarifa egy
+  folyószámlán van: ha a közös egyenleg túlfizetés, a még ki nem fizetett számlák (bármelyik tarifáé) „túlfizetésből
+  rendezve” állapotúak – nem nyitottak, nem lejártak, nem kérik a befizetést (fiókkártya, figyelmeztetés, indítókártya,
+  „Fizetendő” szenzor, havi esedékes, kimutatás). A Teljesítés összesítőjében a túlfizetés a közös egyenleg; tarifánkénti
+  nézetben is a közös egyenleg dönt.
+- **A közös folyószámla egyenlege csak a fő (A1) fióknál látszik**, a többi tarifánál „lásd Villany A1” utal rá (eddig
+  mindkét kártyán ugyanaz az összeg állt, a Számlák témában kétszer).
+- **A túlfizetés a várható számlák időrendjében fogy:** közös folyószámlán az előbb érkező számla (pl. a H 12-24-i)
+  vonja le előbb, nem mindig az A1.
+- **Javítva: a stornó számla egyéb sorai (kötbér, késedelmi kamat) nem folyószámla-mozgások.** A stornó ezeket az eredeti
+  számláról előjelfordítva hozza, de az MVM a kötbér jóváírását nem veszi vissza – eddig a Rezsikövető igen, így a
+  túlfizetés a kötbérrel (pl. 5 000 Ft) kevesebbnek látszott.
+
 ## Rezsikövető 2.4.10 – 2026-12-08
 
 - **Javítva: az áttekintőről felvett mérős fiók nem kapta meg a postafiókban már meglévő számlákat** (víz, villany,

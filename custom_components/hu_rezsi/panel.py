@@ -411,8 +411,13 @@ def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str,
     egyenleg = None
     if tarolt.get("szamlak") and hasattr(koord, "folyoszamla"):
         try:
-            k = koord.folyoszamla(sid, True)
+            k = koord.folyoszamla(sid, True, varhato=False)
             egyenleg = {"osszeg": round(k["zaro"]), "kozos": k["nev"] if k.get("kozos") else None}
+            if k.get("kozos"):
+                # Közös folyószámla: egy egyenleg – csak a fő (A1) fióknál; a többinél utalás rá.
+                fo = fo_fiok(koord, k["fiokok"])
+                if fo != sid:
+                    egyenleg |= {"osszeg": None, "lasd": koord.fiokok()[fo].title}
         except Exception:  # noqa: BLE001 – a fejléc egyenlege ne vigye el a panelt
             _LOGGER.exception("%s: a folyószámla-egyenleg nem számolható", sub.title)
     try:
@@ -421,6 +426,12 @@ def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str,
         _LOGGER.exception("%s: a kártya fejléce nem számolható", sub.title)
         adat["fejlec"] = None
     return adat
+
+
+def fo_fiok(koord: Any, fiokok: list[str]) -> str:
+    """A közös folyószámla fő fiókja (az egyenleg itt látszik): az A1 tarifájú, különben a csoport első fiókja."""
+    subs = koord.fiokok()
+    return next((s for s in fiokok if s in subs and subs[s].data.get("dijszabas") == "villany/a1"), fiokok[0])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hu_rezsi/adatok"})
