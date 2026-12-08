@@ -371,6 +371,9 @@ class FiokFlow(ConfigSubentryFlow):
             adat.setdefault(CONF_EMAIL_AUTO, True)
             adat.setdefault(CONF_SZAMLA_MAPPA, self._alap_mappa())
             (self.hass.data.get(DOMAIN, {}).get("elotoltes") or {}).pop(self._get_entry().entry_id, None)
+            if self._elotoltes.get("id"):  # 2.4.10: a teljesített ajánlat lekerül a panelről (az otthon újratöltésekor)
+                self.hass.data.setdefault(DOMAIN, {}).setdefault("kesz_ajanlatok", {}).setdefault(
+                    self._get_entry().entry_id, []).append(self._elotoltes["id"])
         return self.async_create_entry(title=self._adat["nev"], data=adat)
 
     # ------------------------------------------------------------------ sémák

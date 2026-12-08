@@ -143,6 +143,16 @@ def _iso_d(x: Any) -> str | None:
     return x.isoformat() if hasattr(x, "isoformat") else x
 
 
+def szamla_szuro(data: Any, tarolt: dict[str, Any]) -> set[str]:
+    """A fiók számla-mérő szűrője: a beállított „számla-mérők”, és ha van ilyen, mellé a fiók saját mérői is (2.4.10:
+    a mérőcserével felvett új és a lecserélt régi mérő), így egy fiókban marad a csere előtti és utáni számlák
+    története. Üres beállításnál üres (a mappa minden számlája a fiókhoz tartozik)."""
+    szuro = {x.strip() for x in str(data.get(CONF_SZAMLA_MEROK) or "").split(",") if x.strip()}
+    if szuro:
+        szuro |= {str(m["gyari_szam"]).strip() for m in tarolt.get("merok") or [] if str(m.get("gyari_szam") or "").strip()}
+    return szuro
+
+
 @dataclass
 class FiokAllapot:
     egyseg: str
@@ -2384,7 +2394,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         masolat = copy.deepcopy(tarolt)
         masolat["fuggo"] = []
         szamlak.meresi_pontok_kapcsolasa(uj, masolat.setdefault("meresi_pontok", {}))
-        szuro = {x.strip() for x in str(sub.data.get(CONF_SZAMLA_MEROK) or "").split(",") if x.strip()}
+        szuro = szamla_szuro(sub.data, tarolt)
         j = rogzit(masolat, uj, szuro, ARSZABAS.get(sub.data.get(CONF_DIJSZABAS)))
         try:
             utana, _ = await self._fiok(sid, sub, masolat, most, egyseg)
@@ -2456,7 +2466,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 mappa = Path(self.hass.config.config_dir) / sub.data[CONF_SZAMLA_MAPPA]
                 uj = await self.hass.async_add_executor_job(lambda: self._fuggo_szamlak(mappa, valasztott, tarolt))
                 szamlak.meresi_pontok_kapcsolasa(uj, tarolt.setdefault("meresi_pontok", {}))
-                szuro = {x.strip() for x in str(sub.data.get(CONF_SZAMLA_MEROK) or "").split(",") if x.strip()}
+                szuro = szamla_szuro(sub.data, tarolt)
                 j = rogzit(tarolt, uj, szuro, ARSZABAS.get(sub.data.get(CONF_DIJSZABAS)))
                 eredmeny |= {"rogzitve": j.szamlak, "meroallas": j.leolvasasok, "kihagyott": j.kihagyott_ellentmondas}
             else:
@@ -3513,7 +3523,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             regi = await self.hass.async_add_executor_job(
                 lambda: [sz for n in nevek if (mappa / n).exists() and (sz := self._beolvas(mappa / n))]
             )
-            szuro_h = {x.strip() for x in str(sub.data.get(CONF_SZAMLA_MEROK) or "").split(",") if x.strip()}
+            szuro_h = szamla_szuro(sub.data, tarolt)
             db = sum(regiszter_rogzit(tarolt, sz, szuro_h) for sz in regi)
             _LOGGER.info("%s: %s H-regiszter állás a számlákból", sub.title, db)
             tarolt["h_regiszter_potlas"] = 1
@@ -3538,7 +3548,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         beolvasott = await self.hass.async_add_executor_job(lambda: [biztos_beolvas(f) for f in fajlok])
         # A részszámlán nincs mérőszám: a mérési pontja köti a mérőhöz (a tárolt térkép a korábbi számlákból).
         szamlak.meresi_pontok_kapcsolasa([x for x in beolvasott if x], tarolt.setdefault("meresi_pontok", {}))
-        szuro = {x.strip() for x in str(sub.data.get(CONF_SZAMLA_MEROK) or "").split(",") if x.strip()}
+        szuro = szamla_szuro(sub.data, tarolt)
         arsz = ARSZABAS.get(sub.data.get(CONF_DIJSZABAS))
         # Jóváhagyás: a mappába érkezett, ehhez a fiókhoz tartozó új számla előbb „függő” – a panelen előnézettel
         # (mi változna) jóváhagyható vagy elvethető. A panelről feltöltött fájl azonnal rögzül.

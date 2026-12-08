@@ -1,5 +1,21 @@
 # Változások
 
+## Rezsikövető 2.4.10 – 2026-12-08
+
+- **Javítva: az áttekintőről felvett mérős fiók nem kapta meg a postafiókban már meglévő számlákat** (víz, villany,
+  gáz). A fiók-varázsló bekötötte a postafiókot, de az egyszeri, 180 napos visszanézés kimaradt, így csak az ezután
+  érkező számlák jöttek. Mostantól minden fiók, amely bárhogyan (varázsló, fiók-beállítás, besorolás) postafiókhoz
+  kötődik, egyszer begyűjti a már meglévő számlákat; a teljesített „Fiók létrehozása” ajánlat lekerül a panelről. A
+  frissítés után a még számla nélküli, postafiókhoz kötött fiókoknál ez egyszer magától lefut (#4).
+- **MVM gázszámla PDF-ből (XML nélkül, pl. e-mailben) a mérő gyári száma és a mérőállások is beolvasódnak.** Eddig
+  csak a mérési pont azonosítója jött ki, ezért a Számla-mérők szűrő minden ilyen számlát elutasított („más a mérő
+  azonosító”), és az áttekintő a fogyasztási hely azonosítóját mutatta mérő helyett. A két sorba tört gyári számot
+  (elszámolón kötőjellel, részszámlán anélkül) is összerakja; elszámolón az induló és záró állás az LM-kóddal, ahogy
+  az MVM XML-je adja (#6).
+- **Mérőcsere után a fiók a régi és az új mérő számláit is elfogadja.** A Számla-mérők szűrő mellé a fiók saját mérői
+  (a mérőcserével felvett új és a lecserélt régi) is hozzá tartoznak, így egy fiókban marad a csere előtti és utáni
+  történet (#6).
+
 ## Rezsikövető 2.4.9 – 2026-12-01
 
 - **A „Fiók létrehozása” gomb (e-mailben talált, fiók nélküli szolgáltató) egyből a fiók-varázslót nyitja**, a

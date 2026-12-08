@@ -274,14 +274,38 @@ class EmailFigyelo:
 
     # ------------------------------------------------------------------ ütemezés
 
+    def kotott_fiokok(self, pf_sid: str) -> set[str]:
+        """A postafiókhoz bármilyen módon (tartalom szerint vagy kézi szűrővel) kötött fiókok azonosítói."""
+        return {x["sid"] for x in self.bekotott(pf_sid)}
+
+    def uj_kotesek(self, pf_sid: str) -> set[str]:
+        """2.4.10: a postafiókhoz azóta kötött fiókok, hogy a legutóbbi felzárkózó átnézés lefutott – bárhogy jött
+        létre a kötés (panel-varázsló, fiók-beállítás, besorolás). Ezeknek a postafiókban már meglévő számláit egyszer
+        be kell gyűjteni. Régi tárnál (még nincs nyilvántartás) a már számlával rendelkező fiókok felzárkózottnak
+        számítanak; a számla nélküliek (pl. a varázslóval felvett, üresen maradt fiók) még nem."""
+        all_ = self.allapot(pf_sid)
+        kotott = self.kotott_fiokok(pf_sid)
+        if "felzarkozott" not in all_:
+            fiokok = self.koord.tarolo.adat.get("fiokok", {})
+            all_["felzarkozott"] = sorted(s for s in kotott if (fiokok.get(s) or {}).get("szamlak"))
+        return kotott - set(all_["felzarkozott"])
+
     def indit(self) -> None:
         self.takaritas()
+        kesz = (self.hass.data.get(DOMAIN, {}).get("kesz_ajanlatok") or {}).pop(self.entry.entry_id, None)
+        if kesz and "email_felderites" in self.koord.tarolo.adat:
+            h = self.haztartas()
+            h["ajanlatok"] = [k for k in h["ajanlatok"] if k.get("id") not in set(kesz)]
         for sid in postafiokok(self.entry):
             if sid not in self._allapotok():  # új postafiók (pl. a beállító felületről): felderítés
                 self.allapot(sid)["felderites_kell"] = True
             elif self._elavult_felderites(sid):  # régebbi felismerővel készült ajánlat / kérdés: újra
                 _LOGGER.debug("Postafiók %s: a felderítés régebbi felismerővel készült, újrafut", sid)
                 self.allapot(sid)["felderites_kell"] = True
+            if self.uj_kotesek(sid) and not self.allapot(sid).get("felderites_kell"):
+                # Újonnan kötött fiók (pl. az áttekintő varázslójából): a meglévő számlák egyszeri begyűjtése.
+                _LOGGER.debug("Postafiók %s: új fiók-kötés, felzárkózó átnézés", sid)
+                self.allapot(sid)["felzarkozas_kell"] = True
         indulo = not self.hass.is_running  # HA-indulás (vagy csak az otthon újratöltése futó HA-n)
 
         async def _idozitett(_most: datetime | None = None) -> None:
@@ -356,10 +380,14 @@ class EmailFigyelo:
         if sub is None:
             return {}
         async with self._zar:
+            kotott = self.kotott_fiokok(sid)
+            ki: dict[str, Any] = {}
             try:
                 ki = await self._atnez(sid, sub, napok=es.FELDERITES_NAPOK, latott_nelkul=True)
             finally:
                 self.allapot(sid).pop("felzarkozas_kell", None)
+                if not ki.get("hiba"):  # sikeres átnézés: ezek a kötések felzárkóztak
+                    self.allapot(sid)["felzarkozott"] = sorted(kotott)
                 await self.koord.tarolo.ment()
         if ki.get("mentett"):
             await self.koord.async_request_refresh()

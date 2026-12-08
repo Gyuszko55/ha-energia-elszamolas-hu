@@ -832,6 +832,53 @@ def mvm_gaz_mennyisegek(szoveg: str) -> tuple[dict[str, Decimal] | None, Decimal
     return ({"mj": szam(e.group(1)), "m3": szam(e.group(2))} if e else None), (szam(k.group(1)) if k else None)
 
 
+# 2.4.10: az MVM gáz-PDF mérőadatai (e-mailben XML nélkül jön). A „Mérő gyártási száma” oszlopban a gyári szám
+# két sorba törik: elszámolón kötőjellel („M9999000000-” + „1234”), részszámlán anélkül („M9999000000123” + „4”);
+# a sor többi adata (időszak, induló és záró állás, LM) az első vagy a második sorban lehet.
+_GAZ_MERO = re.compile(r"[A-Z]*\d[\dA-Z]{5,}-?")
+_GAZ_ADAT = re.compile(r"(\d{4}\.\d{2}\.\d{2})\.?\s*-\s*(\d{4}\.\d{2}\.\d{2})\.?\s+(\d{1,3}(?: \d{3})*)\s{2,}"
+                       r"(\d{1,3}(?: \d{3})*)\s+([A-Z][a-z]{2,4})\b")
+_GAZ_TABLA_VEGE = ("Fogyasztás", "Utolsó elszámolt", "Tétel megnevezése", "Földgázfogyasztás")
+
+
+def mvm_gaz_merok(t: str) -> tuple[list[Meroallas], set[str]]:
+    """Az MVM gáz-PDF mérőtáblázata: az elszámoló sorainak induló és záró állása (LM-kóddal), és a csak megnevezett
+    mérők (részszámla: becsült fogyasztás, állás nélkül). Visszaad: (állások, kapcsolt mérők)."""
+    sorok = t.splitlines()
+    allasok: list[Meroallas] = []
+    kapcsolt: set[str] = set()
+    i = 0
+    while i < len(sorok):
+        if "gyártási" not in sorok[i]:
+            i += 1
+            continue
+        j = i + 1
+        while j < min(i + 60, len(sorok)) and not sorok[j].strip().startswith(_GAZ_TABLA_VEGE):
+            sor = sorok[j].lstrip()
+            elso = sor.split(maxsplit=1)[0] if sor else ""
+            if not _GAZ_MERO.fullmatch(elso):
+                j += 1
+                continue
+            maradek = sor[len(elso):]
+            kov = sorok[j + 1].lstrip() if j + 1 < len(sorok) else ""
+            k_elso = kov.split(maxsplit=1)[0] if kov else ""
+            folyt = ""
+            if re.fullmatch(r"[\dA-Z]{1,8}", k_elso) and (elso.endswith("-") or len(k_elso) <= 3):
+                folyt, maradek = k_elso, maradek + "   " + kov[len(k_elso):]
+                j += 1
+            mero = mero_azonosito(elso.rstrip("-") + folyt)
+            if m := _GAZ_ADAT.search(maradek):
+                kezd, vege = _d(m.group(1)), _d(m.group(2))
+                if kezd and vege:
+                    allasok.append(Meroallas(mero, vege, _ezres(m.group(4)), m.group(5)))
+                    allasok.append(Meroallas(mero, kezd, _ezres(m.group(3)), m.group(5)))
+            else:
+                kapcsolt.add(mero)
+            j += 1
+        i = j
+    return allasok, kapcsolt - {m.mero for m in allasok}
+
+
 def mvm_gaz_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
     """MVM gázszámla PDF-ből, XML nélkül (pl. mérő nélküli átalány: „Árszabás: Mérő nélküli”, negyedéves számla).
     A fizetendő a fejlécből, a számla saját értéke az ÁFA-összesítő „Számla összesen” sorának bruttó értékéből."""
@@ -859,7 +906,13 @@ def mvm_gaz_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
         fiz = fizetendo.group(1).replace(" ", "")
         if b and b.group(1).replace(" ", "").endswith(fiz.lstrip("-")):
             ertek = _szam(fiz)
+    allasok, kapcsolt = mvm_gaz_merok(t)
+    if tipus == "storno":  # a stornó állásai nem leolvasások, csak a mérőhöz kötnek
+        kapcsolt |= {m.mero for m in allasok}
+        allasok = []
     return Szamla(
+        meroallasok=allasok,
+        kapcsolt_merok=kapcsolt,
         sztornozott=(m.group(1) if tipus == "storno" and (m := re.search(r"Sztornózott számla sorszáma:\s*(\d+)", t)) else ""),
         forras="mvm_gaz",
         sorszam=sorszam.group(1),
