@@ -575,3 +575,47 @@ def test_fiok_flow_email_lepes_javasolt_felado_es_alap_mappa():
     assert r["type"] == "create_entry"
     assert r["data"]["szamla_mappa"] == "Szamlak/Villany_Haz_2" and r["data"]["email_postafiokok"] == ["P1"]
     assert r["data"]["email_irsz"] == "1111"
+
+
+# 2.4.12 – Fővárosi Vízművek: a melléklet nélküli értesítőben nincs kelte (a levél napja lesz) – #7
+FV_SZOVEG = """Tisztelt Ügyfelünk!
+
+Szerződéses folyószámla: 0123456789
+Számlaszám : 01234567891234
+Fizetési határidő : 2026.12.07
+Összeg : 10000 Ft
+"""
+
+
+def test_ertesito_szamla_fovarosi_vizmuvek():
+    adat = es.ertesito_szamla(FV_SZOVEG, "2026-11-22")
+    assert adat == {"sorszam": "01234567891234", "osszeg": 10000, "kelte": "2026-11-22", "idoszak_tol": None,
+                    "idoszak_ig": None, "hatarido": "2026-12-07"}
+    # ezres tagolás, HTML-táblázat
+    m = EmailMessage()
+    m.set_content("HTML levél")
+    m.add_alternative("<table><tr><td>Számlaszám :</td><td>01234567891234</td></tr><tr><td>Fizetési határidő :</td>"
+                      "<td>2026.12.07</td></tr><tr><td>Összeg :</td><td>10&nbsp;000 Ft</td></tr></table>", subtype="html")
+    assert es.ertesito_szamla(es.torzs_szoveg(m), "2026-11-22")["osszeg"] == 10000
+    # a levél napja nélkül nincs kelte → nem rögzíthető
+    assert es.ertesito_szamla(FV_SZOVEG) is None
+    # befizetés-visszaigazolás (nincs határidő): nem számla
+    assert es.ertesito_szamla("Számlaszám: 01234567891234\nÖsszeg: 10000 Ft\nKöszönjük a befizetést!", "2026-12-05") is None
+
+
+def test_ertesito_fovarosi_vizmuvek_kezi_szurovel_folyoszamla_szerint(tmp_path):
+    # két vízfiók ugyanattól a feladótól: a „mérő” mezőbe írt folyószámlaszám választ
+    a = es.FiokSzuro(sid="a", nev="Lakás", mappa=tmp_path / "a", feladok=["vizmuvek.hu"], merok=["0123456789"])
+    b = es.FiokSzuro(sid="b", nev="Nyaraló", mappa=tmp_path / "b", feladok=["vizmuvek.hu"], merok=["9876543210"])
+    assert es.fiok_valasztas([a, b], FV_SZOVEG) == [a]
+
+
+def test_atnezes_fovarosi_vizmuvek_ertesito_kezi_szurovel(tmp_path):
+    # a teljes út: feladó-szűrős vízfiók, melléklet nélküli levél → kézi számla a levél napjával
+    l_fv = level("Fővárosi Vízművek <ertesito@vizmuvek.example>", "Számlaértesítő", "<fv@viz>", szoveg=FV_SZOVEG,
+                 datum="Sun, 22 Nov 2026 08:00:00 +0100")
+    imap = HamisImap({OSSZES: {b"1": l_fv}}, GMAIL_LIST)
+    viz = _szuro("VIZ", tmp_path / "Szamlak" / "VIZ", feladok="vizmuvek.example")
+    er = es.atnez(_pf(), [viz], set(), {}, MA, gyar=lambda pf: imap)
+    assert [(x["fiok"], x["adat"]["sorszam"], x["adat"]["osszeg"], x["adat"]["kelte"], x["adat"]["hatarido"])
+            for x in er.ertesitok] == [("VIZ", "01234567891234", 10000, "2026-11-22", "2026-12-07")]

@@ -426,9 +426,18 @@ def _nap(s: str | None) -> str | None:
         return None
 
 
-def ertesito_szamla(szoveg: str) -> dict[str, Any] | None:
-    """Melléklet nélküli számlaértesítő (Telekom): sorszám, összeg, kelte (kötelező), elszámolási időszak és
-    határidő (ha van). Nem ilyen levél: None."""
+def _iso_nap(s: str | None) -> str | None:
+    try:
+        return date.fromisoformat(str(s)).isoformat() if s else None
+    except ValueError:
+        return None
+
+
+def ertesito_szamla(szoveg: str, datum: str | None = None) -> dict[str, Any] | None:
+    """Melléklet nélküli számlaértesítő: sorszám, összeg, kelte (kötelező), elszámolási időszak és határidő (ha van).
+    Két minta: a Telekomé („Számla sorszáma”, „Számlázott összeg”, „Számla kelte”) és a Fővárosi Vízműveké
+    (2.4.12: „Számlaszám”, „Összeg”, „Fizetési határidő” – kelte nincs benne, ezért a levél napja, `datum`).
+    Nem ilyen levél: None."""
     t = re.sub(r"\s+", " ", szoveg or "")
 
     def mezo(cimke: str, minta: str) -> str | None:
@@ -438,6 +447,14 @@ def ertesito_szamla(szoveg: str) -> dict[str, Any] | None:
     sorszam = mezo("Számla sorszáma", r"(\d{8,})")
     osszeg = mezo("Számlázott összeg", r"(-?\d[\d  .]*) ?Ft")
     kelte = _nap(mezo("Számla kelte", r"(\d{4}\.\d{2}\.\d{2})"))
+    hatarido = _nap(mezo("Beérkezési határidő", r"(\d{4}\.\d{2}\.\d{2})") or mezo("Fizetési határidő", r"(\d{4}\.\d{2}\.\d{2})"))
+    if not (sorszam and osszeg):
+        # 2.4.12 – Fővárosi Vízművek: „Számlaszám : …, Fizetési határidő : …, Összeg : … Ft” (a határidő kötelező:
+        # egy befizetés-visszaigazolásban is lehet számlaszám és összeg, határidő nem)
+        fv_sorszam = mezo("Számlaszám", r"(\d{8,})")
+        fv_osszeg = mezo("Összeg", r"(-?\d[\d  .]*) ?Ft")
+        if fv_sorszam and fv_osszeg and hatarido:
+            sorszam, osszeg, kelte = fv_sorszam, fv_osszeg, kelte or _iso_nap(datum)
     if not (sorszam and osszeg and kelte):
         return None
     idoszak = re.search(r"Elszámolási időszak\s*[:|]?\s*(\d{4}\.\d{2}\.\d{2})\.?\s*-\s*(\d{4}\.\d{2}\.\d{2})", t, re.I)
@@ -447,7 +464,7 @@ def ertesito_szamla(szoveg: str) -> dict[str, Any] | None:
         "kelte": kelte,
         "idoszak_tol": _nap(idoszak.group(1)) if idoszak else None,
         "idoszak_ig": _nap(idoszak.group(2)) if idoszak else None,
-        "hatarido": _nap(mezo("Beérkezési határidő", r"(\d{4}\.\d{2}\.\d{2})") or mezo("Fizetési határidő", r"(\d{4}\.\d{2}\.\d{2})")),
+        "hatarido": hatarido,
     }
 
 
@@ -1045,7 +1062,7 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
         if not maradek:
             er.latott[kulcs] = ma.isoformat()
             return
-    if ctx.auto and not mell and (adat := ertesito_szamla(torzs)):
+    if ctx.auto and not mell and (adat := ertesito_szamla(torzs, datum)):
         jel = ertesito_jel(adat, felado_szolgaltatok(cimek, ctx.felado_terkep))
         if jel is not None:
             jeloltek_t, ok = tartalom_valasztas(jel, ctx.auto)
@@ -1062,7 +1079,7 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
         if ketes:
             er.nem_besorolhato.append({"datum": datum, "ok": "több fiókhoz is illik" if len(set(ketes)) > 1 else "a mérő nem egyezik",
                                        "fiokok": sorted(set(ketes))})
-        elif jeloltek and (maradek or ertesito_szamla(torzs)):
+        elif jeloltek and (maradek or ertesito_szamla(torzs, datum)):
             ok = "több fiókhoz is illik" if len(jeloltek) > 1 else "a mérő / irányítószám nem egyezik"
             # Nem végleges (nem kerül a „látott” levelek közé): a beállítás javítása után újra próbáljuk.
             er.nem_besorolhato.append({"datum": datum, "ok": ok, "fiokok": [j.nev for j in jeloltek]})
@@ -1074,7 +1091,7 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
         if _ment_elemek(fiok, maradek, ctx, datum):
             er.latott[kulcs] = ma.isoformat()
         return
-    if not mell and (adat := ertesito_szamla(torzs)):
+    if not mell and (adat := ertesito_szamla(torzs, datum)):
         _ertesito(fiok, adat, ctx, datum, kulcs)
     er.latott[kulcs] = ma.isoformat()
 
@@ -1202,7 +1219,7 @@ def _felderit_level(imap: Any, uid: bytes, terkep: dict[str, set[str]], latott: 
             if jel and (jel.sorszam, jel.forras) not in latott_jel:
                 latott_jel.add((jel.sorszam, jel.forras))
                 ki.append(jel)
-    elif szolg and (adat := ertesito_szamla(torzs_szoveg(uzenet))):
+    elif szolg and (adat := ertesito_szamla(torzs_szoveg(uzenet), _levelnap(fej))):
         jel = ertesito_jel(adat, szolg)
         if jel:
             ki.append(jel)

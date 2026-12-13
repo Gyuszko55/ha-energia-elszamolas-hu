@@ -982,6 +982,7 @@ Több e-mail cím is felvehető (pl. ha a számlák egy része a párod címére
 - A talált számlák **jóváhagyásra váró számlaként** jelennek meg (9.1) – a már ismerteket nem tölti be újra.
 - Ezután **óránként** magától átnézi a postafiókot; az új számla pár percen belül megjelenik. A továbbított számlát (pl. a párod küldi át) is felismeri.
 - A Telekom-féle, **melléklet nélküli** számlaértesítőből a sorszámot, az összeget, a dátumokat és a határidőt veszi ki.
+- A **Fővárosi Vízművek** csak rövid értesítő levelet küld (folyószámla, számlaszám, fizetési határidő, összeg – PDF nincs). Ebből a számlaszámot, az összeget és a határidőt veszi ki; a számla kelte a levél napja lesz. Mivel ennek a levélnek nincs melléklete, a vízfióknál az **E-mailes számlák** lépésben add meg a **feladót** (a vízművek levelének küldőjét, pl. a címét vagy a domainjét). Ha több vízfiókod is ugyanattól a feladótól kap levelet, a **mérő gyári száma** mezőbe írd be a fiók **szerződéses folyószámlaszámát** – a levélben ez választja ki a fiókot.
 
 #### 4. Mit jelentenek a kártyák a panelen?
 

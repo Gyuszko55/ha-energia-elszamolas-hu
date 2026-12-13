@@ -1,5 +1,13 @@
 # Változások
 
+## Rezsikövető 2.4.12 – 2026-12-13
+
+- **Új: a Fővárosi Vízművek számlaértesítője e-mailből (#7).** A vízművek csak rövid levelet küld PDF nélkül
+  („Szerződéses folyószámla”, „Számlaszám”, „Fizetési határidő”, „Összeg”). A Rezsikövető most ebből is rögzít számlát
+  (tétel: számlaszám, összeg, határidő; a számla kelte a levél napja). Beállítás: a vízfiók **E-mailes számlák** lépésében
+  a feladó; több vízfióknál a **mérő gyári száma** mezőbe a szerződéses folyószámlaszám kerül, az választja ki a fiókot.
+  Befizetés-visszaigazolásból (határidő nélkül) nem lesz számla.
+
 ## Rezsikövető 2.4.11 – 2026-12-08
 
 - **Közös (több tarifás) MVM-folyószámlán túlfizetés mellett nincs fizetendő.** Az A1 és H (vagy más) tarifa egy
