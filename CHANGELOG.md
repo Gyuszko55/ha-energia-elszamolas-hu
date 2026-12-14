@@ -1,5 +1,19 @@
 # Változások
 
+## Rezsikövető 2.4.13 – 2026-12-14
+
+- **Javítás: villanyszámla nem kerül a gázfiók mappájába (#6).** Az MVM ugyanarról a címről küldi a villany- és a
+  gázszámlát; a gázfiók kézi feladó-szűrője a villanyszámlát is beengedte. A felismert számla most csak a saját
+  közművének fiókjába kerül, és a mappába került idegen közművű számlát a fiók nem rögzíti (a „közös költség” fiók kivétel).
+- **Javítás: mérőcsere utáni számlák (#6).** Ha a fiók mérői változnak (mérőcsere a panelen), a korábban beolvasott,
+  de akkor ki nem választott számlafájlokat újraolvassa. A kötőjellel beírt gyári szám („M9999000000-1234”) is egyezik
+  a számlán két sorba tört, egyben olvasott számmal.
+- **Javítás: mérőcsere a felderítésben (#6).** A csere hónapjának számláján a régi és az új mérő is szerepel; az
+  áttekintő ezen át egy csoportba (egy fiókba) vonja a csere előtti és utáni számlákat (azonos szolgáltatónál).
+- **Javítás: gáz-elszámoló mérőállásai szerkesztett PDF-ből is.** Ha a mérőtáblázat sorai a sima szövegből nem
+  olvashatók (pl. utólag szerkesztett vagy újramentett PDF-ben eltűnnek az oszlopok közti közök), a beolvasó az
+  oszlopokat megtartó szövegből olvassa ki a mérőállásokat.
+
 ## Rezsikövető 2.4.12 – 2026-12-13
 
 - **Új: a Fővárosi Vízművek számlaértesítője e-mailből (#7).** A vízművek csak rövid levelet küld PDF nélkül

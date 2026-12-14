@@ -23,7 +23,7 @@ import re
 import ssl
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from email.message import EmailMessage
 from email.utils import getaddresses
@@ -274,6 +274,7 @@ class FiokSzuro:
     targy: str = ""
     merok: list[str] = field(default_factory=list)
     irszok: list[str] = field(default_factory=list)
+    kozmu: str = ""  # 2.4.13: a felismert, más közműves számla (pl. villany a gázfiókhoz) nem kerül a mappájába
 
     @classmethod
     def adatbol(cls, sid: str, nev: str, data: dict[str, Any], config_dir: Path) -> FiokSzuro:
@@ -281,7 +282,7 @@ class FiokSzuro:
             sid=sid, nev=nev, mappa=szamla_mappa_ut(config_dir, data.get("szamla_mappa")),
             feladok=lista(data.get("email_feladok")), targy=str(data.get("email_targy") or "").strip(),
             merok=[m for m in (szamlak.mero_azonosito(x) for x in re.split(r"[,;]+", str(data.get("email_mero") or ""))) if m],
-            irszok=re.findall(r"\b\d{4}\b", str(data.get("email_irsz") or "")),
+            irszok=re.findall(r"\b\d{4}\b", str(data.get("email_irsz") or "")), kozmu=str(data.get("kozmu") or ""),
         )
 
     @property
@@ -706,9 +707,9 @@ class AutoFiok:
     def adatbol(cls, sid: str, nev: str, data: dict[str, Any], tarolt: dict[str, Any] | None, config_dir: Path,
                 feladok: list[str] | None = None) -> AutoFiok:
         tarolt = tarolt or {}
-        merok = {szamlak.mero_azonosito(x) for x in re.split(r"[,;+]+", str(data.get("gyari_szam") or "")) if x.strip()}
-        merok |= {szamlak.mero_azonosito(x) for x in re.split(r"[,;]+", str(data.get("szamla_merok") or "")) if x.strip()}
-        merok |= {szamlak.mero_azonosito(m.get("gyari_szam") or "") for m in tarolt.get("merok") or []}
+        merok = {v for x in re.split(r"[,;+]+", str(data.get("gyari_szam") or "")) for v in szamlak.mero_valtozatok(x)}
+        merok |= {v for x in re.split(r"[,;]+", str(data.get("szamla_merok") or "")) for v in szamlak.mero_valtozatok(x)}
+        merok |= {v for m in tarolt.get("merok") or [] for v in szamlak.mero_valtozatok(m.get("gyari_szam") or "")}
         pontok = dict(tarolt.get("meresi_pontok") or {})
         merok |= {szamlak.mero_azonosito(m) for v in pontok.values() for m in v or []}
         return cls(
@@ -1074,6 +1075,11 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
             ketes.extend(j.nev for j in jeloltek_t)
     # 2) Kézi szűrők (feladó, tárgy, mérő / irányítószám) – a régi út, és tartalék a tartalom szerintihez.
     teljes_szoveg = "\n".join([torzs, *(e["szoveg"] for e in elemek)])
+    # 2.4.13: a beolvasóval felismert számla csak a saját közművének fiókjába mehet (az MVM villany- és gázszámlája
+    # ugyanattól a feladótól jön – a gázfiók feladó-szűrője nem viheti a villanyszámlát a gázmappába).
+    felismert = {e["jel"].kozmu for e in maradek if e["jel"]}
+    if felismert:
+        jeloltek = [j for j in jeloltek if getattr(j, "kozmu", "") in ("", "kozos") or j.kozmu in felismert]
     valasztott = fiok_valasztas(jeloltek, teljes_szoveg)
     if not valasztott:
         if ketes:
@@ -1087,6 +1093,8 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
             er.latott[kulcs] = ma.isoformat()
         return
     fiok = valasztott[0]
+    if getattr(fiok, "kozmu", "") not in ("", "kozos"):
+        maradek = [e for e in maradek if not (e["jel"] and e["jel"].kozmu != fiok.kozmu)]
     if maradek:
         if _ment_elemek(fiok, maradek, ctx, datum):
             er.latott[kulcs] = ma.isoformat()
@@ -1253,6 +1261,43 @@ def rejtett_kulcs(kulcs: str) -> str:
     return forras + "|" + ",".join(("…" + x[-3:]) if len(x) > 3 else x for x in azon.split(","))
 
 
+def csoportositas(jelek: list[SzamlaJel]) -> dict[str, list[SzamlaJel]]:
+    """A számlák csoportjai (szolgáltató + mérő). 2.4.13: mérőcserénél a csere hónapjának számláján a régi és az új
+    mérő is szerepel – az egy közös mérőn át összefüggő csoportok (régi; régi + új; új) egy csoport, egy fiók. Az
+    egyesített csoport kulcsa a részcsoportok kulcsai közül a (rendezésben) első – minden futásnál ugyanaz."""
+    alap: dict[str, list[SzamlaJel]] = {}
+    for j in jelek:
+        alap.setdefault(j.csoport, []).append(j)
+    szulo = {k: k for k in alap}
+
+    def gyoker(k: str) -> str:
+        while szulo[k] != k:
+            szulo[k] = szulo[szulo[k]]
+            k = szulo[k]
+        return k
+
+    mero_kulcs: dict[tuple[str, str], str] = {}
+    for k, cs in sorted(alap.items()):
+        for m in cs[0].merok:
+            if (cs[0].forras, m) in mero_kulcs:
+                a, b = gyoker(mero_kulcs[(cs[0].forras, m)]), gyoker(k)
+                if a != b:
+                    szulo[max(a, b)] = min(a, b)
+            else:
+                mero_kulcs[(cs[0].forras, m)] = k
+    egyesitett: dict[str, list[SzamlaJel]] = {}
+    for k, cs in alap.items():
+        egyesitett.setdefault(gyoker(k), []).extend(cs)
+    for k, cs in egyesitett.items():
+        if len({j.csoport for j in cs}) > 1:
+            # A besoroláshoz egy jel kell, amelyben a csoport minden mérője benne van (a fiók bármelyiket ismerheti).
+            elso = min(cs, key=lambda x: x.kelte or "")
+            osszes = frozenset(m for j in cs for m in j.merok)
+            cs.insert(0, replace(elso, merok=osszes))
+            cs.pop(cs.index(elso, 1))
+    return egyesitett
+
+
 def osztalyoz(jelek: list[SzamlaJel], fiokok: list[AutoFiok], mellozott: set[str] | None = None,
               kezi: set[str] | None = None) -> Felderites:
     """A talált számlák csoportonként (szolgáltató + mérő) besorolva. `mellozott`: a korábban „Egyik sem / Nem
@@ -1260,9 +1305,7 @@ def osztalyoz(jelek: list[SzamlaJel], fiokok: list[AutoFiok], mellozott: set[str
     automatikusan) – nem írjuk át őket, csak jelezzük, hogy ide jönnek a számláik."""
     mellozott, kezi = set(mellozott or ()), set(kezi or ())
     f = Felderites(talalt=len(jelek))
-    csoportok: dict[str, list[SzamlaJel]] = {}
-    for j in jelek:
-        csoportok.setdefault(j.csoport, []).append(j)
+    csoportok = csoportositas(jelek)
     _LOGGER.debug("Besorolás: %d számla, %d csoport, %d fiók (%d már bekötve), %d mellőzött csoport",
                   len(jelek), len(csoportok), len(fiokok), len(kezi), len(mellozott))
     for kulcs, cs in sorted(csoportok.items()):

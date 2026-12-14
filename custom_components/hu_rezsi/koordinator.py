@@ -150,7 +150,8 @@ def szamla_szuro(data: Any, tarolt: dict[str, Any]) -> set[str]:
     szuro = {x.strip() for x in str(data.get(CONF_SZAMLA_MEROK) or "").split(",") if x.strip()}
     if szuro:
         szuro |= {str(m["gyari_szam"]).strip() for m in tarolt.get("merok") or [] if str(m.get("gyari_szam") or "").strip()}
-    return szuro
+    # 2.4.13: a kötőjellel beírt szám kötőjel nélküli alakja is (a beolvasó a tört számot egyben olvassa).
+    return {v for x in szuro for v in szamlak.mero_valtozatok(x)} | szuro
 
 
 @dataclass
@@ -3589,6 +3590,12 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             _LOGGER.info("%s: %s H-regiszter állás a számlákból", sub.title, db)
             tarolt["h_regiszter_potlas"] = 1
             valtozott = True
+        # 2.4.13: mérőcsere (új mérő a panelen) után a számla-mérő szűrő bővül: a korábban beolvasott, de akkor még
+        # ki nem választott (más mérős) fájlokat újra megnézzük. A rögzített számlák maradnak.
+        valt, ujra_db = szamla_import_.merocsere_ujraolvasas(tarolt)
+        if ujra_db:
+            _LOGGER.info("%s: a mérők változtak, %d korábban kihagyott számlafájl újraolvasása", sub.title, ujra_db)
+        valtozott |= valt
         latott = set(tarolt.get("feldolgozott_fajlok", []))
         fuggo = tarolt.setdefault("fuggo", [])
 
@@ -3614,12 +3621,16 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         # Jóváhagyás: a mappába érkezett, ehhez a fiókhoz tartozó új számla előbb „függő” – a panelen előnézettel
         # (mi változna) jóváhagyható vagy elvethető. A panelről feltöltött fájl azonnal rögzül.
         szuro_n = {szamlak.mero_azonosito(x) for x in szuro}
+        # 2.4.13: más közmű felismert számlája (pl. villanyszámla a gázfiók mappájában) nem a fiók számlája.
+        idegen = {x.sorszam for x in beolvasott if x and x.sorszam and szamla_import_.mas_kozmu(x, sub.data.get(CONF_KOZMU))}
+        if idegen:
+            _LOGGER.info("%s: %d más közműhöz tartozó számla a mappában, kihagyva", sub.title, len(idegen))
         ismert, fuggo_sorsz = tarolt.get("szamlak") or {}, {x["sorszam"] for x in fuggo}
         varo = []
         for i, (f, x) in enumerate(zip(fajlok, beolvasott, strict=True)):
             try:
                 if not (x and x.sorszam and f.name not in self.azonnali_fajlok and x.sorszam not in ismert
-                        and x.sorszam not in fuggo_sorsz and hozzatartozik(x, szuro_n, arsz)):
+                        and x.sorszam not in fuggo_sorsz and hozzatartozik(x, szuro_n, arsz) and x.sorszam not in idegen):
                     continue
                 meta = szamla_meta(x)
             except Exception as err:  # noqa: BLE001 – egy hibás számla ne állítsa meg a többit
@@ -3631,7 +3642,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             fuggo.append({"fajl": f.name, "sorszam": x.sorszam, "erkezett": helyi_most().isoformat(),
                           **{k: meta.get(k) for k in ("kelte", "tipus", "idoszak", "osszeg", "szamlaertek", "elszamolt_kwh", "forras")}})
         self.azonnali_fajlok -= {f.name for f in fajlok}
-        j = rogzit(tarolt, [x for f, x in zip(fajlok, beolvasott, strict=True) if x and f.name not in varo], szuro, arsz)
+        j = rogzit(tarolt, [x for f, x in zip(fajlok, beolvasott, strict=True) if x and f.name not in varo
+                            and not (x.sorszam and x.sorszam in idegen)], szuro, arsz)
         self._fix_dij_tanul(sid, sub, tarolt)
         tarolt["szamla_import_verzio"] = IMPORT_VERZIO
         tarolt["feldolgozott_fajlok"] = sorted(latott | ({f.name for f, x in zip(fajlok, beolvasott, strict=True) if x} - set(varo)))

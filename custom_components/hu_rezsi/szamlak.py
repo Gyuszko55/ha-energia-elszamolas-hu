@@ -112,6 +112,19 @@ def mero_azonosito(x: str) -> str:
     return re.sub(r"\s+", "", x or "").lstrip("0")
 
 
+def mero_valtozatok(x: str) -> set[str]:
+    """A beírt gyári szám és kötőjel nélküli alakja (2.4.13): az MVM gáz-PDF a két sorba tört számot kötőjellel
+    törheti („M9999000000-” + „1234”), a beolvasó egyben olvassa – a kötőjellel beírt szám is egyezzen."""
+    n = mero_azonosito(x)
+    return {n, n.replace("-", "")} - {""}
+
+
+def azonos_mero(a: str, b: str) -> bool:
+    """Két gyári szám ugyanaz-e (szóköz, vezető nulla és kötőjel nem számít)."""
+    a, b = mero_azonosito(a).replace("-", ""), mero_azonosito(b).replace("-", "")
+    return bool(a) and a == b
+
+
 def _d(s: str | None) -> date | None:
     """„ÉÉÉÉ.HH.NN” (a pont után szóközzel is) vagy ISO „ÉÉÉÉ-HH-NN” (pl. Telekom InvDate); érvénytelen dátum: None."""
     m = re.search(r"(\d{4})([.-])\s*(\d{2})\2\s*(\d{2})", s or "")
@@ -879,6 +892,18 @@ def mvm_gaz_merok(t: str) -> tuple[list[Meroallas], set[str]]:
     return allasok, kapcsolt - {m.mero for m in allasok}
 
 
+def gaz_merok_tartalek(sz: Szamla | None, layout: str) -> Szamla | None:
+    """2.4.13: ha a gáz-elszámoló mérőállásai a sima szövegből nem jöttek ki (pl. utólag szerkesztett PDF: a táblázat
+    oszlopai között eltűnnek a széles közök), a mérőtáblázatot az oszlopokat megtartó (layout) szövegből olvassuk."""
+    if sz is None or sz.forras != "mvm_gaz" or sz.tipus != "elszamolo" or sz.meroallasok:
+        return sz
+    allasok, kapcsolt = mvm_gaz_merok(layout)
+    if allasok:
+        sz.meroallasok = allasok
+        sz.kapcsolt_merok = (sz.kapcsolt_merok | kapcsolt) - {m.mero for m in allasok}
+    return sz
+
+
 def mvm_gaz_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
     """MVM gázszámla PDF-ből, XML nélkül (pl. mérő nélküli átalány: „Árszabás: Mérő nélküli”, negyedéves számla).
     A fizetendő a fejlécből, a számla saját értéke az ÁFA-összesítő „Számla összesen” sorának bruttó értékéből."""
@@ -1374,12 +1399,16 @@ def _beolvas_fajl(fajl: Path) -> Szamla | None:
                 return None  # az XML-t olvassuk helyette (ha az nem ismerhető fel, a PDF-et)
             if _mvm_pdf(fajl):  # a fölösleges DAKÖV-próba egy MVM-PDF-en annyi, mint maga a beolvasás
                 sima = pdf_szoveg(fajl, "plain")
-                return mvm_aram_szoveg(sima, fajl.name) or mvm_gaz_szoveg(sima, fajl.name)
+                sz = mvm_aram_szoveg(sima, fajl.name) or mvm_gaz_szoveg(sima, fajl.name)
+                if sz is not None and sz.forras == "mvm_gaz" and sz.tipus == "elszamolo" and not sz.meroallasok:
+                    sz = gaz_merok_tartalek(sz, pdf_szoveg(fajl))
+                return sz
             sima = pdf_szoveg(fajl, "plain")
             layout = pdf_szoveg(fajl)
             return (alfoldviz_szoveg(layout, fajl.name) or dakov_szoveg(layout, fajl.name) or dmrv_szoveg(layout, fajl.name)
                     or mvm_aram_szoveg(sima, fajl.name)
-                    or mvm_gaz_szoveg(sima, fajl.name) or telekom_pdf(layout, fajl.name) or one_pdf(sima, fajl.name)
+                    or gaz_merok_tartalek(mvm_gaz_szoveg(sima, fajl.name), layout)
+                    or telekom_pdf(layout, fajl.name) or one_pdf(sima, fajl.name)
                     or sablonnal(sima, layout, fajl.name))
     except Exception as err:  # noqa: BLE001 – egy hibás fájl ne állítsa meg a többit
         _LOGGER.warning("Számla nem olvasható (%s): %s", fajl, err)

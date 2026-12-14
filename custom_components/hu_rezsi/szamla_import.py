@@ -15,9 +15,9 @@ from decimal import Decimal
 from typing import Any
 
 try:
-    from .szamlak import Meroallas, Szamla, ervenytelenek, mero_azonosito, szamlazott_idoszak, sztornozott_kulcsok, sztornozottak
+    from .szamlak import Meroallas, Szamla, ervenytelenek, mero_azonosito, azonos_mero, szamlazott_idoszak, sztornozott_kulcsok, sztornozottak
 except ImportError:  # tesztek: a csomag HA nélkül, közvetlenül
-    from szamlak import Meroallas, Szamla, ervenytelenek, mero_azonosito, szamlazott_idoszak, sztornozott_kulcsok, sztornozottak
+    from szamlak import Meroallas, Szamla, ervenytelenek, mero_azonosito, azonos_mero, szamlazott_idoszak, sztornozott_kulcsok, sztornozottak
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +47,20 @@ def _d(x: Any) -> date:
 MERO_NELKULI_FORRAS = {"hvsz", "mohu", "telekom", "one"}
 
 
+# 2.4.13: a beolvasó forrása → a közmű. A felismert, más közművű számla (pl. MVM villanyszámla a gázfiók mappájában)
+# nem a fiók számlája. A „közös költség” fiók bármit gyűjthet: ott nincs ilyen kizárás.
+FORRAS_KOZMU = {"mvm_aram": "villany", "mvm_gaz": "gaz", "dakov": "viz", "dmrv": "viz", "alfoldviz": "viz",
+                "mohu": "hulladek", "hvsz": "tavho", "telekom": "tavkozles", "one": "tavkozles"}
+
+
+def mas_kozmu(szamla: Any, kozmu: str | None) -> bool:
+    """A számla felismerten más közműé, mint a fiók (közös költségű vagy ismeretlen közművű fióknál soha)."""
+    if not kozmu or kozmu == "kozos":
+        return False
+    sajat = FORRAS_KOZMU.get(str(getattr(szamla, "forras", "") or ""))
+    return bool(sajat) and sajat != kozmu
+
+
 def hozzatartozik(szamla: Szamla, szuro: set[str], arszabas: str | None = None) -> bool:
     """A számla ehhez a fiókhoz tartozik-e: a számla-mérők szerint, ezek nélkül a számla árszabása (A1/H)
     és a fiók díjszabása szerint; ha egyik sem ad támpontot, igen."""
@@ -63,7 +77,7 @@ def _kezdonap_elotti(tarolt: dict[str, Any], ma: Meroallas) -> bool:
     """Az állás egy (ugyanilyen számú vagy még szám nélküli) mérő kezdőnapja előtti-e."""
     for m in (tarolt.get("merok") or []) + (tarolt.get("almero_merok") or []):
         gy = mero_azonosito(m.get("gyari_szam", ""))
-        if (gy == ma.mero or not gy) and ma.datum < _d(m["beepitve"]):
+        if (not gy or azonos_mero(gy, ma.mero)) and ma.datum < _d(m["beepitve"]):
             return True
     return False
 
@@ -79,7 +93,7 @@ def _cel_mero(tarolt: dict[str, Any], ma: Meroallas, szuro: set[str]) -> dict[st
     """A mérőállás melyik tárolt mérőhöz tartozik: gyári szám szerint, vagy egy még szám nélküli mérőhöz."""
     for lista in (tarolt["merok"], tarolt.get("almero_merok") or []):
         for m in lista:
-            if mero_azonosito(m.get("gyari_szam", "")) == ma.mero:
+            if azonos_mero(m.get("gyari_szam", ""), ma.mero):
                 return m
     if szuro and ma.mero not in szuro:
         return None
@@ -239,7 +253,7 @@ def ujraertekel(tarolt: dict[str, Any], szamlak: list[Szamla]) -> int:
             if ma.datum not in sz.evhatarok or not ma.valodi:
                 continue
             mero = next((m for lista in (tarolt.get("merok") or [], tarolt.get("almero_merok") or []) for m in lista
-                         if mero_azonosito(m.get("gyari_szam", "")) == ma.mero), None)
+                         if azonos_mero(m.get("gyari_szam", ""), ma.mero)), None)
             if mero is None or _kezdonap_elotti(tarolt, ma) or any(
                 lo["datum"] == ma.datum.isoformat() and lo.get("csatorna", "vetelezes") == "vetelezes" for lo in mero["leolvasasok"]
             ) or not _illeszkedik(mero, ma.datum, ma.allas):
@@ -435,6 +449,24 @@ def fajlok_ujraolvasasra(tarolt: dict[str, Any], nevek: set[str]) -> None:
     tarolt["feldolgozott_fajlok"] = [f for f in tarolt.get("feldolgozott_fajlok", []) if f not in nevek]
     if nem_olv := tarolt.get("nem_olvasott_fajlok"):
         tarolt["nem_olvasott_fajlok"] = {k: v for k, v in nem_olv.items() if k not in nevek}
+
+
+def merocsere_ujraolvasas(tarolt: dict[str, Any]) -> tuple[bool, int]:
+    """2.4.13: ha a fiók mérői változtak (mérőcsere a panelen), a számla-mérő szűrő is bővült: a korábban beolvasott,
+    de akkor ki nem választott (rögzítetlen) fájlok a következő feldolgozáskor újra beolvasandók. Az első futás csak
+    megjegyzi a mérőket. Visszaad: (változott-e a tár, hány fájl lesz újraolvasva)."""
+    lista = sorted({mero_azonosito(str(m.get("gyari_szam") or "")) for m in tarolt.get("merok") or []} - {""})
+    elozo = tarolt.get("szamla_mero_lista")
+    if elozo == lista:
+        return False, 0
+    tarolt["szamla_mero_lista"] = lista
+    if elozo is None:
+        return True, 0
+    rogzitett = {x.get("fajl") for x in (tarolt.get("szamlak") or {}).values()} | {x.get("fajl") for x in tarolt.get("fuggo") or []}
+    ujra = {f for f in tarolt.get("feldolgozott_fajlok", []) if f not in rogzitett}
+    if ujra:
+        fajlok_ujraolvasasra(tarolt, ujra)
+    return True, len(ujra)
 
 
 def befizetesek_egyesitese(tarolt: dict[str, Any], dijnet: list[tuple[date, Decimal, str]] | None = None) -> dict[str, tuple[date, Decimal]]:
