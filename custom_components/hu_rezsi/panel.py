@@ -693,7 +693,7 @@ def ws_szamla_kimutatas(hass: HomeAssistant, connection: websocket_api.ActiveCon
             "varhato": varhato,
             "szolgaltato": (koord.tar.szolgaltatok.get(szolg) or {}).get("nev") or szolg,
             "szamlak": sorted(
-                ({"sorszam": k, **{kk: x.get(kk) for kk in ("kelte", "osszeg", "szamlaertek", "tipus", "idoszak", "kezi",
+                ({"sorszam": k, **{kk: x.get(kk) for kk in ("kelte", "osszeg", "szamlaertek", "tipus", "idoszak", "kezi", "forras",
                                                                "elszamolt_kwh", "elszamolt_gaz", "elszamolt_viz",
                                                                "egyeb_tetelek", "folyoszamla", "hatarido")},
                   "fizetes": fiz_.get(k)}

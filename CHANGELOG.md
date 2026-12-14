@@ -1,5 +1,13 @@
 # Változások
 
+## Rezsikövető 2.4.15 – 2026-12-14
+
+- **Új: Telekom-számla havi eszközrészlete (#8).** Ha a Telekom-számlán „Tárgyhónapban esedékes eszközrészletek
+  összege” sor van (részletre vett telefon, TV, konzol stb.), a beolvasó kiolvassa. A számla értéke a szolgáltatások díja
+  marad (a rezsiköltségben ez számít), a fizetendő a részlettel együtt értendő, a Számlák listában külön megjegyzéssel
+  („ebből eszközrészlet”). A folyószámlán a részlet külön követelés, így a teljes befizetés kiegyenlíti. A már
+  beolvasott Telekom PDF-számlákat a frissítés után egyszer újraolvassa.
+
 ## Rezsikövető 2.4.14 – 2026-12-14
 
 - **Javítás: mérőszám a mérőállás-táblázatban mérőcsere után (#6).** A „számla alapján” (átalányszámla szerint

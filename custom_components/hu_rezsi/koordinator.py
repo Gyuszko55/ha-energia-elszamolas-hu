@@ -3398,6 +3398,26 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                         r["osszeg"] = v["szamlaertek"]
             tarolt["gaz_egyeb_potlas"] = 1
             valtozott = True
+        if tarolt.get("telekom_reszlet_potlas", 0) < 1 and tarolt.get("szamlak"):
+            # 2.4.15 (#8): a már rögzített Telekom PDF-számlák havi eszközrészlete (a fizetendő része, egyéb tétel).
+            jeloltek_t = [(k, x["fajl"]) for k, x in tarolt["szamlak"].items()
+                          if x.get("forras") == "telekom" and str(x.get("fajl", "")).lower().endswith(".pdf")
+                          and not x.get("egyeb_tetelek")]
+
+            def potol_t() -> dict[str, dict[str, Any]]:
+                out: dict[str, dict[str, Any]] = {}
+                for k, nev in jeloltek_t:
+                    f = mappa / nev
+                    sz = self._beolvas(f) if f.exists() else None
+                    if sz and sz.sorszam == k and sz.egyeb_tetelek and sz.szamlaertek is not None:
+                        out[k] = {"osszeg": str(sz.osszeg), "szamlaertek": str(sz.szamlaertek),
+                                  "egyeb_tetelek": [[n, str(o)] for n, o in sz.egyeb_tetelek]}
+                return out
+
+            for k, v in (await self.hass.async_add_executor_job(potol_t)).items():
+                tarolt["szamlak"][k].update(v)
+            tarolt["telekom_reszlet_potlas"] = 1
+            valtozott = True
         if tarolt.get("gaz_folyoszamla_potlas", 0) < 1 and tarolt.get("szamlak"):
             # MVM gáz: a PDF-párból a számlán közölt folyószámla-egyenleg (a kivonat összevetéséhez) – minden számlára.
             jeloltek_gf = [(k, x["fajl"]) for k, x in tarolt["szamlak"].items()

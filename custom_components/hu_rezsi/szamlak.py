@@ -346,6 +346,9 @@ def telekom_xml(adat: bytes, fajl: str = "") -> Szamla | None:
     )
 
 
+TELEKOM_ESZKOZRESZLET = "eszközrészlet"
+
+
 def telekom_pdf(szoveg: str, fajl: str = "") -> Szamla | None:
     """Telekom összevont számla PDF-ből (pdftotext -layout), ha a Díjnet-XML-pár hiányzik. Ugyanazok a mezők, mint
     az XML-ből: sorszám, kelte, a számla bruttó összege („Jelenlegi számla összesen … Bruttó összeg”), határidő
@@ -361,12 +364,17 @@ def telekom_pdf(szoveg: str, fajl: str = "") -> Szamla | None:
     m_i = re.search(r"Elszámolási id[őõ]szak\s+(\d{4}\.\d{2}\.\d{2})\.?\s*-\s*(\d{4}\.\d{2}\.\d{2})", szoveg)
     m_h = re.search(r"Beérkezési határid[őõ]\s+(\d{4}\.\d{2}\.\d{2})", szoveg)
     m_f = re.search(r"Fizetés módja\s+(\S.*?)\s*$", szoveg, re.M)
+    # 2.4.15 (#8): részletre vett eszköz – „Tárgyhónapban esedékes eszközrészletek összege 10.000 Ft”. A számla értéke
+    # a szolgáltatások díja marad, a fizetendő a részlettel együtt; a részlet egyéb tétel (a folyószámlán követelés,
+    # a rezsiköltségben nem számít).
+    m_r = re.search(r"Tárgyhónapban esedékes eszközrészletek összege\s+(-?[\d.]+(?:,\d{2})?)\s*Ft", szoveg)
     osszeg = ft(m_o.group(1))
-    return Szamla(
+    reszlet = ft(m_r.group(1)) if m_r else None
+    sz = Szamla(
         forras="telekom",
         sorszam=m_sz.group(1),
         kelte=_d(m_k.group(1)),
-        osszeg=osszeg,
+        osszeg=osszeg + reszlet if reszlet else osszeg,
         tipus="egyeb",
         idoszak=(_d(m_i.group(1)), _d(m_i.group(2))) if m_i else None,
         fajl=fajl,
@@ -374,6 +382,9 @@ def telekom_pdf(szoveg: str, fajl: str = "") -> Szamla | None:
         hatarido=_d(m_h.group(1)) if m_h else None,
         fizetesi_mod=m_f.group(1).replace("õ", "ő").replace("û", "ű") if m_f else "",
     )
+    if reszlet:
+        sz.egyeb_tetelek = [(TELEKOM_ESZKOZRESZLET, reszlet)]
+    return sz
 
 
 # --- One Magyarország (volt DIGI) – EcoSoftWare PDF-számla ---------------------------------------------------

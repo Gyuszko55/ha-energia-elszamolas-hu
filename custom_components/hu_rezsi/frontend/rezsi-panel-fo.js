@@ -2779,6 +2779,10 @@ class HuRezsiPanel extends HTMLElement {
         const m = menny(x), r = [];
         if (honap >= 2) r.push(`A számlaérték a teljes elszámolt időszak díja: ${honap} hónap${m ? `, ${m}` : ""}.`);
         else if (m) r.push(`Elszámolt mennyiség: ${m}.`);
+        if (x.egyeb_tetelek?.length && x.forras === "telekom") {
+          r.push(`A fizetendő a havi eszközrészletet is tartalmazza: ${x.egyeb_tetelek.map(([n, o]) => `${esc(n)} ${fmt(Number(o))}`).join(", ")} – ez nem a szolgáltatás díja, a költségben a számlaérték számít.`);
+          return `<span class="kicsi">${r.join(" ")}</span>`;
+        }
         if (x.egyeb_tetelek?.length) {
           r.push(`A fizetendő a közös MVM-folyószámla tételeit is tartalmazza: ${x.egyeb_tetelek.map(([n, o]) => `${esc(n)} ${fmt(Number(o))}`).join(", ")} – ezek nem e fiók díjai (pl. egy másik fiók jóváírásának átvezetése), a költségben a számlaérték számít.${x.folyoszamla != null ? ` Folyószámla-egyenleg a kibocsátáskor: ${fmt(Number(x.folyoszamla))}.` : ""}`);
           return `<span class="kicsi">${r.join(" ")}</span>`;
