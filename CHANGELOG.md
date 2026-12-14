@@ -1,5 +1,11 @@
 # Változások
 
+## Rezsikövető 2.4.14 – 2026-12-14
+
+- **Javítás: mérőszám a mérőállás-táblázatban mérőcsere után (#6).** A „számla alapján” (átalányszámla szerint
+  feltételezett), a „számlából számolva” és a „kezdő óraállás” sorban a fiók első (régi) mérőjének száma állt akkor is,
+  ha a nap már az új mérő idejére esett. Most az adott napon működő mérő gyári száma látszik.
+
 ## Rezsikövető 2.4.13 – 2026-12-14
 
 - **Javítás: villanyszámla nem kerül a gázfiók mappájába (#6).** Az MVM ugyanarról a címről küldi a villany- és a

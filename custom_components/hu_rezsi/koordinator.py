@@ -3109,8 +3109,9 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             allas = alap + _atalany_mennyiseg_szamlan(x)
             elozo = (ig, allas)
             if ig >= hatar:
+                # 2.4.14: a lánc mérőjének gyári száma is (mérőcsere után az új mérőé, nem a fiók első mérőjéé).
                 out.append({"datum": ig.isoformat(), "allas": round(float(allas), 3), "sorszam": sorszam,
-                            "mennyiseg": float(_atalany_mennyiseg_szamlan(x))})
+                            "mennyiseg": float(_atalany_mennyiseg_szamlan(x)), "mero": m.get("gyari_szam") or ""})
         return out
 
     async def _szamlazasi(

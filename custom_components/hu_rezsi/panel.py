@@ -55,6 +55,19 @@ def _havira(e: Any, tol: Any, ig: Any) -> int | None:
     alap = getattr(e, "alapdij_ft", 0) or 0
     return _ft((e.osszesen_ft - alap) * Decimal("30.44") / napok + alap)
 
+def _mero_napon(merok: list[dict[str, Any]], datum: str) -> str:
+    """2.4.14: a megadott napon (ISO dátum) működő mérő gyári száma – a csere napján már az új mérőé. Ha a nap egyik
+    mérő beépítési idejébe sem esik (pl. az első mérő beépítése előtti kezdőállás), a legközelebbi: előtte az első,
+    utána az utolsó mérő."""
+    if not merok:
+        return ""
+    jo = [m for m in merok if str(m.get("beepitve") or "") <= datum
+          and (not m.get("kiszerelve") or str(m["kiszerelve"]) > datum)]
+    if not jo:
+        jo = [m for m in merok if str(m.get("beepitve") or "") <= datum] or merok[:1]
+    return jo[-1].get("gyari_szam") or ""
+
+
 def _f(x: Any, jegy: int = 2) -> float | None:
     return None if x is None else round(float(x), jegy)
 
@@ -356,20 +369,20 @@ def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str,
             else:
                 leolv.append({
                     "datum": u["datum"], "allas": _f(Decimal(str(u["allas"])), 3), "tipus": "evhatar", "csatorna": cs, "evhatar": u["sorszam"],
-                    "mero": (tarolt.get("merok") or [{}])[0].get("gyari_szam") or "", "elszamolasi": False, "megjegyzes": f"számlából számolva ({u['sorszam']})",
+                    "mero": _mero_napon(tarolt.get("merok") or [], u["datum"]), "elszamolasi": False, "megjegyzes": f"számlából számolva ({u['sorszam']})",
                 })
     if origo := tarolt.get("kezdo_origo"):
         # A fiókban megadott kezdő óraállás: az elszámolások origója (lásd modell.kezdo_origo_szinkron).
         leolv.append({
             "datum": origo["datum"], "allas": _f(Decimal(origo["allas"]), 3), "tipus": "kezdo", "csatorna": "fo",
-            "mero": (tarolt.get("merok") or [{}])[0].get("gyari_szam") or "", "elszamolasi": True,
+            "mero": _mero_napon(tarolt.get("merok") or [], origo["datum"]), "elszamolasi": True,
             "megjegyzes": "Kezdő óraállás",
         })
     for x in getattr(a, "szamla_allasok", None) or []:
         # Átalányszámla szerinti (feltételezett) állás – tájékoztató, a számolást nem befolyásolja.
         leolv.append({
             "datum": x["datum"], "allas": x["allas"], "tipus": "szamla_atalany", "csatorna": "fo",
-            "mero": (tarolt.get("merok") or [{}])[0].get("gyari_szam") or "", "elszamolasi": False,
+            "mero": x.get("mero") or _mero_napon(tarolt.get("merok") or [], x["datum"]), "elszamolasi": False,
             "megjegyzes": f"számla alapján (átalány {x['mennyiseg']:g}, {x['sorszam']})",
         })
     # Csatornánként a legutolsó rögzített állás – a mérőállás-ablak ebből tölti elő a mezőket (H-nál a regisztereket is).
