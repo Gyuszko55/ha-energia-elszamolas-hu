@@ -1334,11 +1334,11 @@ class HuRezsiPanel extends HTMLElement {
     const uzenetek = uz.length ? `<div class="emailuzenet" role="status"><ha-icon icon="mdi:email-check-outline"></ha-icon><div>${uz.map((u) => `<div>${esc(u.szoveg)}</div>`).join("")}</div>${this._admin
       ? `<button type="button" data-emailvalasz="${esc(h.entry_id)}|uzenet||">Rendben</button>` : ""}</div>` : "";
     const KOZMU_T = { villany: "villanyszámla", gaz: "gázszámla", viz: "vízszámla", tavho: "távhőszámla", hulladek: "hulladékszámla", tavkozles: "számla" };
-    const pelda = (k) => [k.mero ? `mérő: ${esc(k.mero)}` : null, k.kelte ? nap(k.kelte) : null, k.osszeg != null ? ft(k.osszeg) : null,
+    const pelda = (k) => [k.mero ? `mérő: ${esc(k.mero)}` : k.pont ? `mérési pont: ${esc(k.pont)}` : null, k.kelte ? nap(k.kelte) : null, k.osszeg != null ? ft(k.osszeg) : null,
       k.db > 1 ? `${k.db} számla` : null].filter(Boolean).join(" · ");
     const kerdesek = this._admin ? (e.kerdesek || []).map((k) => `<div class="emailkartya" role="group" aria-label="Kérdés">
         <div class="ekcim"><ha-icon icon="mdi:help-circle-outline"></ha-icon><b>Ez a számla melyik fiókhoz tartozik?</b></div>
-        <div>${esc(k.nev)}${pelda(k) ? ` <span class="kicsi">(${pelda(k)})</span>` : ""}${k.ok === "mas_mero" ? `<div class="kicsi">A mérő gyári száma egyik fiókénál sem szerepel – mérőcsere, vagy egy másik ingatlan számlája?</div>` : ""}</div>
+        <div>${esc(k.nev)}${pelda(k) ? ` <span class="kicsi">(${pelda(k)})</span>` : ""}${k.ok === "mas_mero" ? `<div class="kicsi">${k.mero ? "A mérő gyári száma egyik fiókénál sem szerepel – mérőcsere, vagy egy másik ingatlan számlája?" : "A mérési pont (felhasználási hely) egyik fiókénál sem szerepel – egy másik ingatlan számlája?"}</div>` : ""}</div>
         <div class="gombok ekgombok">${k.jeloltek.map((j) => `<button type="button" class="fo" data-emailvalasz="${esc(h.entry_id)}|kerdes|${esc(k.id)}|${esc(j.sid)}">${esc(j.nev)}</button>`).join("")}
           <button type="button" data-emailvalasz="${esc(h.entry_id)}|kerdes|${esc(k.id)}|egyik_sem">Egyik sem</button></div></div>`).join("") : "";
     const ajanlatok = this._admin ? (e.ajanlatok || []).map((a) => `<div class="emailkartya" role="group" aria-label="Ajánlat">

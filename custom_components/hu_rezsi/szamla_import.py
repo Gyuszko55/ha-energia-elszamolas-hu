@@ -15,9 +15,9 @@ from decimal import Decimal
 from typing import Any
 
 try:
-    from .szamlak import Meroallas, Szamla, ervenytelenek, mero_azonosito, azonos_mero, szamlazott_idoszak, sztornozott_kulcsok, sztornozottak
+    from .szamlak import Meroallas, Szamla, ervenytelenek, mero_azonosito, mero_valtozatok, azonos_mero, szamlazott_idoszak, sztornozott_kulcsok, sztornozottak
 except ImportError:  # tesztek: a csomag HA nélkül, közvetlenül
-    from szamlak import Meroallas, Szamla, ervenytelenek, mero_azonosito, azonos_mero, szamlazott_idoszak, sztornozott_kulcsok, sztornozottak
+    from szamlak import Meroallas, Szamla, ervenytelenek, mero_azonosito, mero_valtozatok, azonos_mero, szamlazott_idoszak, sztornozott_kulcsok, sztornozottak
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,6 +59,38 @@ def mas_kozmu(szamla: Any, kozmu: str | None) -> bool:
         return False
     sajat = FORRAS_KOZMU.get(str(getattr(szamla, "forras", "") or ""))
     return bool(sajat) and sajat != kozmu
+
+
+def szamla_azonositok(szamla: Any) -> set[str]:
+    """A számla azonosítói a fiókhoz kötéshez: a mérői és a mérési pontja (gáznál a felhasználási hely „39N…” kódja)."""
+    ki = {v for m in (getattr(szamla, "merok", None) or set()) for v in mero_valtozatok(m)}
+    if pont := str(getattr(szamla, "meresi_pont", "") or "").strip():
+        ki |= mero_valtozatok(pont)
+    return ki
+
+
+def fiok_azonositok(data: dict[str, Any], tarolt: dict[str, Any] | None) -> set[str]:
+    """Egy fiók saját azonosítói: a beállított mérőszám és számla-mérők, a tárolt (régi és új) mérők, és a már
+    rögzített számláinak mérési pontjai. A jóváhagyásra váró számlák nem számítanak (azok még kérdésesek)."""
+    tarolt = tarolt or {}
+    nyers = re.split(r"[,;+]+", str(data.get("gyari_szam") or "")) + re.split(r"[,;]+", str(data.get("szamla_merok") or ""))
+    nyers += [str(m.get("gyari_szam") or "") for m in (tarolt.get("merok") or []) + (tarolt.get("almero_merok") or [])]
+    for x in (tarolt.get("szamlak") or {}).values():
+        nyers.append(str(x.get("meresi_pont") or (x.get("ugyfel") or {}).get("meresi_pont") or ""))
+    return {v for x in nyers for v in mero_valtozatok(x)}
+
+
+def mas_fioke(szamla: Any, mero_nelkuli: bool, sajat: set[str], masok: set[str], arszabas: str | None = None) -> bool:
+    """2.4.16: a számla egy másik fiók számlája-e, bár a mappában van (pl. két gázfiók ugyanabból a postafiókból).
+    - Mérő nélküli (átalányos) fiók nem fogad mérős számlát (mérőállás vagy megnevezett mérő van rajta).
+    - Ha a számla mérője / mérési pontja egy másik, azonos közművű fióké, és nem ennek a fióknak az azonosítója,
+      akkor a másiké. Árszabással szétválasztott fiókoknál (pl. A1 és H ugyanazon a mérőn) az árszabás dönt."""
+    if mero_nelkuli and (getattr(szamla, "merok", None) or set()):
+        return True
+    azon = szamla_azonositok(szamla)
+    if not azon or azon & sajat or (arszabas and getattr(szamla, "arszabas", None)):
+        return False
+    return bool(azon & masok)
 
 
 def hozzatartozik(szamla: Szamla, szuro: set[str], arszabas: str | None = None) -> bool:

@@ -3192,6 +3192,66 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             self._fajl_cache[kulcs] = szamlak.beolvas_fajl(fajl)
         return copy.deepcopy(self._fajl_cache[kulcs])
 
+    def _mas_fioke_szuro(self, sid: str, sub: ConfigSubentry, tarolt: dict[str, Any], szuro_n: set[str],
+                         arsz: str | None) -> Any:
+        """2.4.16: függvény, amely megmondja egy beolvasott számláról, hogy egy másik fiókhoz tartozik-e."""
+        kozmu = sub.data.get(CONF_KOZMU)
+        if kozmu == "kozos":
+            return lambda x: False
+        mero_nelkuli = beallitas.fix_dijas(sub.data)
+        sajat, masok = self._fiok_azonositok(sid, sub, tarolt, szuro_n)
+        return lambda x: szamla_import_.mas_fioke(x, mero_nelkuli, sajat, masok, arsz)
+
+    def _fiok_azonositok(self, sid: str, sub: ConfigSubentry, tarolt: dict[str, Any],
+                         szuro_n: set[str]) -> tuple[set[str], set[str]]:
+        """(a fiók saját mérői / mérési pontjai, az azonos közművű többi fiókéi – a sajátok nélkül)."""
+        kozmu = sub.data.get(CONF_KOZMU)
+        sajat = szamla_import_.fiok_azonositok(sub.data, tarolt) | szuro_n
+        masok: set[str] = set()
+        for s2, sub2 in self.fiokok().items():
+            if s2 != sid and sub2.data.get(CONF_KOZMU) == kozmu:
+                masok |= szamla_import_.fiok_azonositok(sub2.data, self.tarolo.fiok(s2))
+        return sajat, masok - sajat
+
+    async def _fuggo_mas_fioke(self, sid: str, sub: ConfigSubentry, tarolt: dict[str, Any], mappa: Path) -> bool:
+        """2.4.16, egyszer: a már jóváhagyásra váró, de valójában másik fiókhoz tartozó számlák kivétele (a 2.4.16
+        előtt a mérő nélküli fiók a mappa minden számláját függőbe tette). A fájl a mappában marad, feldolgozottként."""
+        if tarolt.get("fuggo_szures", 0) >= 1:
+            return False
+        tarolt["fuggo_szures"] = 1
+        szuro_n = {szamlak.mero_azonosito(x) for x in szamla_szuro(sub.data, tarolt)}
+        # A mérési pont → mérő térképbe a 2.4.16 előtt a másik fiók számlái is bekerülhettek: azokat kivesszük.
+        if sub.data.get(CONF_KOZMU) != "kozos" and (terkep0 := tarolt.get("meresi_pontok")):
+            sajat, masok = self._fiok_azonositok(sid, sub, tarolt, szuro_n)
+            for pont, merok in list(terkep0.items()):
+                azon = {v for x in [pont, *(merok or [])] for v in szamlak.mero_valtozatok(x)}
+                if azon & masok and not azon & sajat:
+                    del terkep0[pont]
+        fuggo = list(tarolt.get("fuggo") or [])
+        if not fuggo:
+            return True
+        masfioke = self._mas_fioke_szuro(sid, sub, tarolt, szuro_n, ARSZABAS.get(sub.data.get(CONF_DIJSZABAS)))
+        terkep = dict(tarolt.get("meresi_pontok") or {})
+
+        def beolvas() -> list[Any]:
+            ki = []
+            for e in fuggo:
+                f = mappa / str(e.get("fajl") or "")
+                try:
+                    ki.append(self._beolvas(f) if e.get("fajl") and f.exists() else None)
+                except Exception:  # noqa: BLE001 – egy hibás fájl ne állítsa meg a többit
+                    ki.append(None)
+            return ki
+
+        olvasott = await self.hass.async_add_executor_job(beolvas)
+        szamlak.meresi_pontok_kapcsolasa([x for x in olvasott if x], terkep)
+        kivett = [e for e, x in zip(fuggo, olvasott, strict=True) if x is not None and masfioke(x)]
+        if kivett:
+            tarolt["fuggo"] = [e for e in tarolt.get("fuggo") or [] if e not in kivett]
+            tarolt["feldolgozott_fajlok"] = sorted(set(tarolt.get("feldolgozott_fajlok") or []) | {e["fajl"] for e in kivett})
+            _LOGGER.info("%s: %d jóváhagyásra váró számla egy másik fiókhoz tartozik, kivéve", sub.title, len(kivett))
+        return True
+
     async def _szamlak_feldolgozasa(self, sid: str, sub: ConfigSubentry, tarolt: dict[str, Any]) -> bool:
         """Új számlák a fiók mappájából: befizetés, valódi mérőállások, fűtőértékek."""
         mappa = Path(self.hass.config.config_dir) / sub.data[CONF_SZAMLA_MAPPA]
@@ -3617,6 +3677,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         if ujra_db:
             _LOGGER.info("%s: a mérők változtak, %d korábban kihagyott számlafájl újraolvasása", sub.title, ujra_db)
         valtozott |= valt
+        valtozott |= await self._fuggo_mas_fioke(sid, sub, tarolt, mappa)
         latott = set(tarolt.get("feldolgozott_fajlok", []))
         fuggo = tarolt.setdefault("fuggo", [])
 
@@ -3635,8 +3696,9 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             # a korábban rögzített számlákból is (pl. frissítés után, új fájl nélkül)
             return self._fix_dij_tanul(sid, sub, tarolt) or valtozott
         beolvasott = await self.hass.async_add_executor_job(lambda: [biztos_beolvas(f) for f in fajlok])
-        # A részszámlán nincs mérőszám: a mérési pontja köti a mérőhöz (a tárolt térkép a korábbi számlákból).
-        szamlak.meresi_pontok_kapcsolasa([x for x in beolvasott if x], tarolt.setdefault("meresi_pontok", {}))
+        # A részszámlán nincs mérőszám: a mérési pontja köti a mérőhöz (a tárolt térkép a korábbi számlákból). Előbb
+        # csak egy másolaton: a térképbe csak a fiókhoz tartozó számlák kerülnek (2.4.16).
+        szamlak.meresi_pontok_kapcsolasa([x for x in beolvasott if x], dict(tarolt.get("meresi_pontok") or {}))
         szuro = szamla_szuro(sub.data, tarolt)
         arsz = ARSZABAS.get(sub.data.get(CONF_DIJSZABAS))
         # Jóváhagyás: a mappába érkezett, ehhez a fiókhoz tartozó új számla előbb „függő” – a panelen előnézettel
@@ -3646,6 +3708,14 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         idegen = {x.sorszam for x in beolvasott if x and x.sorszam and szamla_import_.mas_kozmu(x, sub.data.get(CONF_KOZMU))}
         if idegen:
             _LOGGER.info("%s: %d más közműhöz tartozó számla a mappában, kihagyva", sub.title, len(idegen))
+        # 2.4.16: másik fiók számlája (mérő nélküli fiókba mérős számla; másik fiók mérője / mérési pontja).
+        masfioke = self._mas_fioke_szuro(sid, sub, tarolt, szuro_n, arsz)
+        mas_fiok = {x.sorszam for x in beolvasott if x and x.sorszam and x.sorszam not in idegen and masfioke(x)}
+        if mas_fiok:
+            _LOGGER.info("%s: %d másik fiókhoz tartozó számla a mappában, kihagyva", sub.title, len(mas_fiok))
+            idegen |= mas_fiok
+        szamlak.meresi_pontok_kapcsolasa([x for x in beolvasott if x and x.sorszam not in idegen],
+                                         tarolt.setdefault("meresi_pontok", {}))
         ismert, fuggo_sorsz = tarolt.get("szamlak") or {}, {x["sorszam"] for x in fuggo}
         varo = []
         for i, (f, x) in enumerate(zip(fajlok, beolvasott, strict=True)):

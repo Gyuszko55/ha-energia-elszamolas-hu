@@ -1218,6 +1218,8 @@ def meresi_pontok_kapcsolasa(lista: list[Szamla], terkep: dict[str, list[str]] |
     for x in lista:
         if x.meresi_pont and not x.merok:
             x.kapcsolt_merok = set(terkep.get(x.meresi_pont, ()))
+            # 2.4.16: a mérő nélküli (átalányos) számla mérési pontja is a fiók azonosítója (mérő nélkül)
+            terkep.setdefault(x.meresi_pont, [])
 
 
 def _par(c: str) -> str:

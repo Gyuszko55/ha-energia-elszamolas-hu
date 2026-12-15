@@ -275,6 +275,7 @@ class FiokSzuro:
     merok: list[str] = field(default_factory=list)
     irszok: list[str] = field(default_factory=list)
     kozmu: str = ""  # 2.4.13: a felismert, más közműves számla (pl. villany a gázfiókhoz) nem kerül a mappájába
+    mero_nelkuli: bool = False  # 2.4.16: mérő nélküli (átalányos) gázfiók: mérős számla nem kerül hozzá
 
     @classmethod
     def adatbol(cls, sid: str, nev: str, data: dict[str, Any], config_dir: Path) -> FiokSzuro:
@@ -283,6 +284,7 @@ class FiokSzuro:
             feladok=lista(data.get("email_feladok")), targy=str(data.get("email_targy") or "").strip(),
             merok=[m for m in (szamlak.mero_azonosito(x) for x in re.split(r"[,;]+", str(data.get("email_mero") or ""))) if m],
             irszok=re.findall(r"\b\d{4}\b", str(data.get("email_irsz") or "")), kozmu=str(data.get("kozmu") or ""),
+            mero_nelkuli=mero_nelkuli_fiok(data),
         )
 
     @property
@@ -340,17 +342,23 @@ def irsz_illeszkedik(szoveg: str, irsz: str) -> bool:
     return bool(re.search(rf"(?m)^\s*{irsz}\b|\b{irsz} [^\W\d]", szoveg or ""))
 
 
-def fiok_valasztas(jeloltek: list[FiokSzuro], szoveg: str) -> list[FiokSzuro]:
+def mero_nelkuli_fiok(data: dict[str, Any]) -> bool:
+    """Mérő nélküli díjszabású (átalányos) fiók – ilyen számlán nincs mérő (2.4.16)."""
+    return str(data.get("dijszabas") or "") in MERO_NELKULI_DIJSZABASOK
+
+
+def fiok_valasztas(jeloltek: list[FiokSzuro], szoveg: str, egy_maradhat: bool = False) -> list[FiokSzuro]:
     """A levél fiókja a szűrőnek megfelelő fiókok közül. Ha valamelyiknek van megkülönböztetője (mérő, irányítószám),
     az a fiók nyer, amelyiké a levélben / a PDF-ben szerepel; ha egyiké sem, a megkülönböztető nélküli fiók. Több
     jelölt csak akkor marad, ha ugyanaz a számlamappájuk (a mappa feldolgozása választja szét őket); különben nem
-    egyértelmű: üres lista."""
+    egyértelmű: üres lista. `egy_maradhat`: ha a megkülönböztető nélküli fiók (mérő nélküli fiók mérős számlánál)
+    már kiesett, az egyetlen megmaradt jelölt akkor is nyer, ha a mérője nem szerepel a levélben."""
     if not jeloltek:
         return []
     kulonbozo = [j for j in jeloltek if j.megkulonbozteto]
     if kulonbozo:
         eros = [j for j in kulonbozo if j.tartalom_illeszkedik(szoveg)]
-        valasztott = eros or [j for j in jeloltek if not j.megkulonbozteto]
+        valasztott = eros or [j for j in jeloltek if not j.megkulonbozteto] or (jeloltek if egy_maradhat and len(jeloltek) == 1 else [])
     else:
         valasztott = jeloltek
     if len(valasztott) == 1 or (valasztott and len({j.mappa for j in valasztott}) == 1):
@@ -683,6 +691,7 @@ FORRAS_TARGY = {
     "alfoldviz": "ALFÖLDVÍZ vízszámlákat", "mohu": "MOHU-számlákat", "hvsz": "HVSZ távhőszámlákat",
     "telekom": "Telekom-számlákat", "one": "One-számlákat",
 }
+MERO_NELKULI_DIJSZABASOK = {"gaz/mero_nelkuli"}  # a const.FIX_DIJSZABASOK mása (ez a modul HA nélkül is fut)
 ARSZABASOK = {"villany/a1": "A1", "villany/h": "H", "villany/b": "B"}  # a fiók díjszabása → a számla árszabása
 
 
@@ -702,6 +711,7 @@ class AutoFiok:
     sorszamok: set[str] = field(default_factory=set)
     irszok: list[str] = field(default_factory=list)
     feladok: list[str] = field(default_factory=list)  # a szolgáltatója ismert feladói (keresés, melléklet nélküli értesítő)
+    mero_nelkuli: bool = False  # 2.4.16: mérő nélküli (átalányos) fiók
 
     @classmethod
     def adatbol(cls, sid: str, nev: str, data: dict[str, Any], tarolt: dict[str, Any] | None, config_dir: Path,
@@ -717,6 +727,7 @@ class AutoFiok:
             szolgaltato=str(data.get("szolgaltato") or ""), arszabas=ARSZABASOK.get(str(data.get("dijszabas") or "")),
             merok={m for m in merok if m}, meresi_pontok=set(pontok), sorszamok=set(tarolt.get("szamlak") or {}),
             irszok=re.findall(r"\b\d{4}\b", str(data.get("email_irsz") or "")), feladok=list(feladok or []),
+            mero_nelkuli=mero_nelkuli_fiok(data),
         )
 
 
@@ -797,6 +808,8 @@ def tartalom_valasztas(jel: SzamlaJel, fiokok: list[AutoFiok]) -> tuple[list[Aut
         if mero:
             return arszabas_szerint(mero), "mero"
     csalad = [f for f in fiokok if f.kozmu == jel.kozmu and f.szolgaltato in jel.szolgaltatok]
+    if jel.merok:  # 2.4.16: mérős számla nem a mérő nélküli (átalányos) fiók számlája
+        csalad = [f for f in csalad if not f.mero_nelkuli]
     if jel.arszabas:
         csalad = [f for f in csalad if not f.arszabas or f.arszabas == jel.arszabas]
     ok = "szolgaltato"
@@ -1080,7 +1093,13 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
     felismert = {e["jel"].kozmu for e in maradek if e["jel"]}
     if felismert:
         jeloltek = [j for j in jeloltek if getattr(j, "kozmu", "") in ("", "kozos") or j.kozmu in felismert]
-    valasztott = fiok_valasztas(jeloltek, teljes_szoveg)
+    # 2.4.16: mérős számla (mérőállás vagy megnevezett mérő) nem mehet a mérő nélküli (átalányos) fiókba.
+    egy_maradhat = False
+    if any(e["jel"] and e["jel"].merok for e in maradek):
+        szukitett = [j for j in jeloltek if not getattr(j, "mero_nelkuli", False)]
+        egy_maradhat = len(szukitett) < len(jeloltek)
+        jeloltek = szukitett
+    valasztott = fiok_valasztas(jeloltek, teljes_szoveg, egy_maradhat)
     if not valasztott:
         if ketes:
             er.nem_besorolhato.append({"datum": datum, "ok": "több fiókhoz is illik" if len(set(ketes)) > 1 else "a mérő nem egyezik",
@@ -1249,7 +1268,7 @@ class Felderites:
 def _pelda(jelek: list[SzamlaJel]) -> dict[str, Any]:
     j = max(jelek, key=lambda x: x.kelte or "")
     return {"sorszam": j.sorszam, "kelte": j.kelte, "osszeg": j.osszeg, "db": len(jelek),
-            "mero": ", ".join(sorted(j.merok)) or j.meresi_pont or None}
+            "mero": ", ".join(sorted(j.merok)) or None, "pont": None if j.merok else (j.meresi_pont or None)}
 
 
 def rejtett_kulcs(kulcs: str) -> str:

@@ -1,5 +1,17 @@
 # Változások
 
+## Rezsikövető 2.4.16 – 2026-12-15
+
+- **Javítás: két gázfiók ugyanabból a postafiókból (#6).** Ha egy háztartásban (vagy két háztartásban, ugyanarra az
+  e-mail-címre) egy mérős és egy **gázmérő nélküli (átalányos)** gázfiók is van, a mérő nélküli fiók eddig a hozzá
+  került összes gázszámlát a sajátjának vette, így a mérős fiók rész- és elszámoló számlái is nála vártak jóváhagyásra.
+  Most a mérő nélküli fiók nem fogad mérős számlát (mérőállás vagy mérő gyári száma van rajta), és ha egy számla mérője
+  vagy **mérési pontja** (a felhasználási hely „39N…” azonosítója) egy másik, azonos közművű fiókhoz tartozik, az a
+  fiók nem veszi át. A mérési pontot a fiók a mérő nélküli számláiról is megjegyzi. A már jóváhagyásra váró, másik
+  fiókhoz tartozó számlák a frissítés után egyszer maguktól kikerülnek (a fájl a mappában marad).
+- E-mailes besorolásnál a mérős számla nem kerül a mérő nélküli fiókba; ha nem dönthető el, a panel megkérdezi.
+- A „melyik fiókhoz tartozik?” kérdés a mérő nélküli számlánál „mérési pont: …”-ot ír (eddig tévesen „mérő: …”-t).
+
 ## Rezsikövető 2.4.15 – 2026-12-14
 
 - **Új: Telekom-számla havi eszközrészlete (#8).** Ha a Telekom-számlán „Tárgyhónapban esedékes eszközrészletek
