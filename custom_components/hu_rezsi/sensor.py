@@ -21,6 +21,7 @@ from .const import CONF_DIJSZABAS, CONF_KERET_AKTIV, CONF_NAPELEM, CONF_SZAMLA_M
 from .koordinator import FiokAllapot, RezsiKoordinator
 from .modell import szelet_dict
 from . import sziget_ha
+from .eszkoznev import fiok_eszkoznev
 
 MAX_NAPLO = 24
 EGYENLEG_KULCSOK = {"befizetve", "varhato_eves_koltseg", "varhato_egyenleg"}
@@ -456,7 +457,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             reg.async_remove(eid)  # korábbi változatból maradt, keret nélküli fiók: mindig elérhetetlen volt
         async_add_entities(
             [
-                FiokSzenzor(koord, entry, sid, sub.title, leiras)
+                FiokSzenzor(koord, entry, sid, fiok_eszkoznev(hass, entry, sub.title), leiras)
                 for leiras in FIOK_LEIRASOK
                 if (leiras.key != "hatralevo_keret" or keret)
                 and (leiras.key != "d_kulonbseg" or sub.data.get(CONF_DIJSZABAS) == "villany/a1")
@@ -471,7 +472,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for sid, sub in sziget_ha.szigetek(koord).items():
         szerepek = sziget_ha.szerepek(sub)
         async_add_entities(
-            [SzigetSzenzor(koord, sid, sub.title, k, nev, egys) for k, nev, egys in SZIGET_SZENZOROK
+            [SzigetSzenzor(koord, sid, fiok_eszkoznev(hass, entry, sub.title), k, nev, egys) for k, nev, egys in SZIGET_SZENZOROK
              if k.split(":")[0] != "szerep" or k.split(":")[1] in szerepek
              if k != "halozati_reszarany" or "halozat" in szerepek],
             config_subentry_id=sid,

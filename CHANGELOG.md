@@ -1,5 +1,14 @@
 # Változások
 
+## Rezsikövető 2.4.17 – 2026-12-16
+
+- **Új: több háztartásnál a fiók neve elé a háztartás neve kerül (#6).** Ha egynél több háztartás
+  (otthon) van felvéve, a fiókok eszközneve „Otthon – Gáz”, „Nyaraló – Gáz” alakú, így az azonos nevű fiókok a műveletek
+  fiókválasztójában (pl. *Számlák újraolvasása*), az eszközlistában és az entitások nevében is megkülönböztethetők. Egy
+  háztartásnál semmi nem változik. A HA-ban kézzel átnevezett eszköz a saját nevét tartja. A meglévő entitásazonosítók
+  (`sensor.…`) nem változnak, csak a megjelenő név; egy második háztartás felvétele, átnevezése vagy törlése után a
+  nevek maguktól igazodnak.
+
 ## Rezsikövető 2.4.16 – 2026-12-15
 
 - **Javítás: két gázfiók ugyanabból a postafiókból (#6).** Ha egy háztartásban (vagy két háztartásban, ugyanarra az

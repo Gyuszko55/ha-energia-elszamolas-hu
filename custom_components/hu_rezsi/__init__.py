@@ -15,7 +15,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN, PLATFORMS
 from .d_arak import DArak
 from .koordinator import RezsiKoordinator
-from . import hatarido_ertesites, mentes_ha, panel_beallitas
+from . import eszkoznev, hatarido_ertesites, mentes_ha, panel_beallitas
 from .email_ha import EmailFigyelo, issue_id
 from .panel import regisztral_panel
 from .szolgaltatasok import regisztral
@@ -93,6 +93,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> boo
             await hass.config_entries.async_reload(entry.entry_id)
 
     entry.async_on_unload(entry.add_update_listener(_ujratolt))
+    # Több háztartásnál a fiókok eszközneve elé a háztartás neve kerül; egy új (vagy átnevezett) háztartás
+    # a többiek fiókneveit is érinti.
+    eszkoznev.nevek_frissitese(hass)
     return True
 
 
@@ -110,3 +113,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> No
     for sid in entry.subentries:
         ir.async_delete_issue(hass, DOMAIN, issue_id(sid))
     await Tarolo(hass, entry.entry_id).torol()
+    eszkoznev.nevek_frissitese(hass, kiveve=entry.entry_id)  # egy háztartás maradt: előtag nélküli nevek
