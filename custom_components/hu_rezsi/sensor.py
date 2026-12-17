@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -15,14 +15,16 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .beallitas import fix_dijas, reszszamlas
-from .const import CONF_DIJSZABAS, CONF_KERET_AKTIV, CONF_NAPELEM, CONF_SZAMLA_MAPPA, DOMAIN, PENZNEM
+from .const import CONF_DIJSZABAS, CONF_KERET_AKTIV, CONF_KOZMU, CONF_NAPELEM, CONF_SZAMLA_MAPPA, DOMAIN, PENZNEM
 from .koordinator import FiokAllapot, RezsiKoordinator
 from .modell import szelet_dict
 from . import sziget_ha
 from .eszkoznev import fiok_eszkoznev
 from .osszesites import haztartas_reszek, honapok
+from .motor.argorbe import NEGYED, legolcsobb
 
 MAX_NAPLO = 24
 EGYENLEG_KULCSOK = {"befizetve", "varhato_eves_koltseg", "varhato_egyenleg"}
@@ -199,6 +201,95 @@ def _varhato_attr(a: FiokAllapot) -> dict[str, Any]:
     }
 
 
+
+ARGORBE_KULCSOK = {"argorbe"}
+ABLAK_ORAK = (1, 2, 4)
+ABLAK_KULCSOK = {f"legolcsobb_ablak_{o}h" for o in ABLAK_ORAK}
+ABLAK_DIJSZABASOK = ("villany/a2", "villany/d")  # időben változó áru tarifák: csak itt van értelme az ablaknak
+
+
+def most_helyi() -> datetime:
+    """Most, helyi naiv időben (az árgörbe pontjai is így állnak)."""
+    return dt_util.now().replace(tzinfo=None)
+
+
+def helyi_tz(t: datetime) -> datetime:
+    return t.replace(tzinfo=dt_util.get_default_time_zone())
+
+
+def argorbe_pontok(a: FiokAllapot, most: datetime | None = None) -> list[Any]:
+    """Az árgörbe pontjai a mostani negyedórától."""
+    most = most or most_helyi()
+    return [p for p in a.argorbe or [] if p.tol + NEGYED > most]
+
+
+def argorbe_most(a: FiokAllapot) -> float | None:
+    p = next(iter(argorbe_pontok(a)), None)
+    return _f(p.ar, 3) if p and p.ar is not None else None
+
+
+def argorbe_attr(a: FiokAllapot) -> dict[str, Any]:
+    """2.6.0: a görbe negyedóránként (`pontok`: [{t, ar, forras}], nem kerül a recorderbe) és a következő 24 óra
+    legkisebb, legnagyobb és átlagos ára."""
+    most = most_helyi()
+    pontok = argorbe_pontok(a, most)
+    nap = [p.ar for p in pontok if p.ar is not None and p.tol < most + timedelta(hours=24)]
+    return {
+        "forras": pontok[0].forras if pontok else None,
+        "tol": helyi_tz(pontok[0].tol).isoformat() if pontok else None,
+        "ig": helyi_tz(pontok[-1].tol + NEGYED).isoformat() if pontok else None,
+        "min_24h": _f(min(nap), 3) if nap else None,
+        "max_24h": _f(max(nap), 3) if nap else None,
+        "atlag_24h": _f(sum(nap) / len(nap), 3) if nap else None,
+        "pontok": [{"t": helyi_tz(p.tol).isoformat(), "ar": _f(p.ar, 3), "forras": p.forras} for p in pontok],
+    }
+
+
+def ablak(a: FiokAllapot, ora: int) -> Any:
+    """A következő 24 óra legolcsóbb `ora` órás összefüggő ablaka."""
+    most = most_helyi()
+    return legolcsobb(a.argorbe or [], timedelta(hours=ora), tol=most, hatarido=most + timedelta(hours=24))
+
+
+def ablak_attr(a: FiokAllapot, ora: int) -> dict[str, Any]:
+    w = ablak(a, ora)
+    if w is None:
+        return {}
+    return {"vege": helyi_tz(w.vege).isoformat(), "atlag_ar": _f(w.atlag_ar, 3), "most_atlag_ar": _f(w.most_atlag_ar, 3),
+            "megtakaritas_ft_kwh": _f(w.megtakaritas, 3), "most_a_legolcsobb": w.megtakaritas is not None and w.megtakaritas <= 0}
+
+
+OLCSO_HANYAD = Decimal("0.25")  # a „Most olcsó”: a következő 24 óra legolcsóbb negyedébe esik
+
+
+def olcso_allapot(a: FiokAllapot, most: datetime | None = None) -> dict[str, Any] | None:
+    """2.6.0: olcsó-e most az áram – a mostani negyedóra ára legfeljebb a következő 24 óra áreloszlásának alsó
+    negyede (küszöb). Lapos árnál (nincs különbség) mindig hamis. Attribútumban a küszöb és a következő váltás ideje."""
+    most = most or most_helyi()
+    pontok = [p for p in argorbe_pontok(a, most) if p.tol < most + timedelta(hours=24)]
+    ismert = sorted(p.ar for p in pontok if p.ar is not None)
+    if not pontok or pontok[0].ar is None or not ismert:
+        return None
+    kuszob = ismert[max(0, int(len(ismert) * OLCSO_HANYAD) - 1)]
+    lapos = ismert[0] == ismert[-1]
+    olcso = (lambda p: p.ar is not None and not lapos and p.ar <= kuszob)
+    most_olcso = olcso(pontok[0])
+    valtas = next((p.tol for p in pontok[1:] if olcso(p) != most_olcso), None)
+    return {"olcso": most_olcso, "kuszob": _f(kuszob, 3), "most_ar": _f(pontok[0].ar, 3),
+            "kovetkezo_valtas": helyi_tz(valtas).isoformat() if valtas else None}
+
+
+def _ablak_leiras(ora: int) -> FiokLeiras:
+    return FiokLeiras(
+        key=f"legolcsobb_ablak_{ora}h",
+        translation_key=f"legolcsobb_ablak_{ora}h",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        ertek=lambda a: (helyi_tz(w.kezdes) if (w := ablak(a, ora)) else None),
+        attr=lambda a: ablak_attr(a, ora),
+        elerheto=lambda a: bool(a.argorbe) and ablak(a, ora) is not None,
+    )
+
+
 FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
     FiokLeiras(
         key="koltseg_eddig",
@@ -266,6 +357,16 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
         attr=lambda a: ar_attr(a),
         elerheto=lambda a: a.aktualis_ar is not None,
     ),
+    FiokLeiras(
+        key="argorbe",
+        translation_key="argorbe",
+        native_unit_of_measurement=f"{PENZNEM}/kWh",
+        suggested_display_precision=2,
+        ertek=argorbe_most,
+        attr=argorbe_attr,
+        elerheto=lambda a: bool(a.argorbe) and argorbe_most(a) is not None,
+    ),
+    *(_ablak_leiras(o) for o in ABLAK_ORAK),
     FiokLeiras(
         key="eves_fogyasztas",
         translation_key="eves_fogyasztas",
@@ -486,10 +587,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             reg.async_remove(eid)  # korábbi változatból maradt, keret nélküli fiók: mindig elérhetetlen volt
         async_add_entities(
             [
-                FiokSzenzor(koord, entry, sid, fiok_eszkoznev(hass, entry, sub.title), leiras)
+                (ArgorbeSzenzor if leiras.key in ARGORBE_KULCSOK else FiokSzenzor)(
+                    koord, entry, sid, fiok_eszkoznev(hass, entry, sub.title), leiras)
                 for leiras in FIOK_LEIRASOK
                 if (leiras.key != "hatralevo_keret" or keret)
                 and (leiras.key != "d_kulonbseg" or sub.data.get(CONF_DIJSZABAS) == "villany/a1")
+                and (leiras.key not in ARGORBE_KULCSOK | ABLAK_KULCSOK or sub.data.get(CONF_KOZMU) == "villany")
+                and (leiras.key not in ABLAK_KULCSOK or sub.data.get(CONF_DIJSZABAS) in ABLAK_DIJSZABASOK)
                 and (leiras.key not in EGYENLEG_KULCSOK | {"atalany_havi"} or reszszamlas(sub.data))
                 and (leiras.key not in NAPELEM_KULCSOK or sub.data.get(CONF_NAPELEM, "nincs") != "nincs")
                 and (leiras.key not in SZAMLA_KULCSOK or sub.data.get(CONF_SZAMLA_MAPPA))
@@ -561,6 +665,12 @@ class FiokSzenzor(CoordinatorEntity[RezsiKoordinator], SensorEntity):
         if not self.entity_description.elerheto(a):
             return None
         return self.entity_description.attr(a)
+
+
+class ArgorbeSzenzor(FiokSzenzor):
+    """Az árgörbe: a negyedórás pontok nem kerülnek a recorderbe (nagy és percenként változó attribútum)."""
+
+    _unrecorded_attributes = frozenset({"pontok", "tol", "ig"})
 
 
 class HaztartasOsszesen(CoordinatorEntity[RezsiKoordinator], SensorEntity):

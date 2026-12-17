@@ -56,7 +56,7 @@ def _f(x: Decimal | float | None, jegy: int = 2) -> float | None:
 
 
 def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None) -> dict[str, Any]:
-    from .sensor import _keret_egyseg, keret_mert  # körkörös import nélkül
+    from .sensor import _keret_egyseg, argorbe_attr, keret_mert  # körkörös import nélkül
 
     ki: dict[str, Any] = {"sid": sid, "nev": sub.title, "kozmu": sub.data.get(CONF_KOZMU)}
     if fiz:
@@ -85,6 +85,11 @@ def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None) -> dict[str, A
         ki |= {"hatralevo_keret": _f(ny.hatralevo_keret, 1), "keret_egyseg": _keret_egyseg(a),
                "varhato_keretatlepes": ny.varhato_keretatlepes.isoformat() if ny.varhato_keretatlepes else None}
         ki |= keret_mert(a)
+    if a.argorbe:  # 2.6.0: villanyfióknál a mostani negyedóra ára és a következő 24 óra tartománya (a görbe: a szenzoron)
+        g = argorbe_attr(a)
+        if g["pontok"]:
+            ki["argorbe"] = {"most": g["pontok"][0]["ar"], "forras": g["forras"], "min_24h": g["min_24h"],
+                             "max_24h": g["max_24h"], "atlag_24h": g["atlag_24h"], "ig": g["ig"]}
     es = a.esedekes or {}
     if es.get("kovetkezo_datum") or es.get("kovetkezo_osszeg"):
         kd = es.get("kovetkezo_datum")

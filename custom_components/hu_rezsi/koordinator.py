@@ -87,6 +87,7 @@ from .modell import kovetkezo_idopont, szenzor_ertek, frissitesi_perc, FORRAS_PR
 from .motor.kovetkezo_szamla import diktalas_szerint_szamlaz, kovetkezo_szamla_idoszak
 from .modell import utem_szerinti_diktalas, kezdo_origo_szinkron, kezdopont, mero_szinkron, dij_szinkron, diktalasi_ablak, diktalasi_hatarok, betaplalas_csatorna, d, kezdo_almero, elozo_bazis, eredmeny_tarolhato, elszamolasi_napok, fiok_motorba, kezdo_mero
 from .motor import napelem
+from .motor import argorbe as argorbe_
 from .motor.egyenleg import (
     EvesEgyenleg,
     VarhatoElszamolas,
@@ -165,6 +166,7 @@ class FiokAllapot:
     eves_kezdet: date | None = None  # az Éves fogyasztás számolásának kezdete (áram: a jogszabály szerinti év)
     aktualis_ar: Decimal | None = None
     ar_reszletek: dict[str, Any] | None = None  # 2.5.0: kedvezményes/piaci ár, keretes-e, MJ/m³ szorzó (_ar_reszletek)
+    argorbe: list[Any] | None = None  # 2.6.0: villanyfióknál a következő ~36 óra negyedórás ára (motor/argorbe.Pont)
     utolso_lezart: dict[str, Any] | None = None
     egyenleg: EvesEgyenleg | None = None
     napelem: napelem.NapelemEredmeny | None = None
@@ -1562,6 +1564,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 eves_fogyasztas=eves, eves_kezdet=eves_kezdet,
                 aktualis_ar=(arr := self._ar_reszletek(fiok, ny, most)) and arr["ar"],
                 ar_reszletek=arr,
+                argorbe=self._argorbe(fiok, sub, ny, most, arr),
                 utolso_lezart=lezartak[-1] if lezartak else None,
                 egyenleg=egyenleg,
                 egyenleg_hiba=egyenleg_hiba,
@@ -4062,6 +4065,33 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         """A következő elfogyasztott egység ára a mért egységben (gáznál Ft/m³), a HA Energia irányítópulthoz."""
         r = self._ar_reszletek(fiok, ny, most)
         return r["ar"] if r else None
+
+    def _argorbe(self, fiok: Fiok, sub: ConfigSubentry, ny: NyitottIdoszak, most: datetime,
+                 arr: dict[str, Any] | None) -> list[Any] | None:
+        """2.6.0: villanyfióknál az árgörbe most-tól holnap végéig (motor/argorbe.py). A keretet a mai szelet és a
+        várható keretátlépés napja adja; A2-nél a zónaárak, D-nél a negyedórás rugalmas ár a tarifából."""
+        if arr is None or sub.data.get(CONF_KOZMU) != "villany":
+            return None
+        nap = most.date()
+        erv = self.tar.felold(_hozzarendeles(fiok, nap), nap, fiok.szolgaltato, fiok.feluliras)
+        dijak = erv.dijak
+        afa = dijak.get("afa")
+        szorzo = 1 + Decimal(str(afa)) / 100 if afa is not None else Decimal(1)
+        rhd = Decimal(str(dijak.get("rendszerhasznalati") or 0))
+        zonak = None
+        if zs := erv.szabalyok.get("zonak"):
+            ar = {z["nev"]: Decimal(str(dijak[z["ar"]])) for z in zs}
+            if "csucs" in ar and "volgy" in ar:
+                zonak = ((ar["csucs"] + rhd) * szorzo, (ar["volgy"] + rhd) * szorzo)
+        rug = None
+        if erv.szabalyok.get("rugalmas") and (da := self.hass.data.get(DOMAIN, {}).get("d_arak")) is not None:
+            rug = da.negyed_ar
+        return argorbe_.gorbe(
+            most, datetime.combine(nap + timedelta(days=2), datetime.min.time()),
+            kedvezmenyes=arr["kedvezmenyes"], piaci=arr["piaci"], keretes=arr["keretes"],
+            keret_felett=arr["ar"] == arr["piaci"] and arr["piaci"] != arr["kedvezmenyes"],
+            keretatlepes=ny.varhato_keretatlepes, zonak=zonak, rugalmas=rug, rugalmas_potlek=rhd, szorzo=szorzo,
+        )
 
     def _ar_reszletek(self, fiok: Fiok, ny: NyitottIdoszak, most: datetime) -> dict[str, Any] | None:
         """2.5.0: a mai szelet ára a mért egységben – {ar (a következő egységé), kedvezmenyes, piaci (a keret

@@ -1,12 +1,14 @@
 # Rezsikövető – telepítési és kezelési kézikönyv
 
-**Változat:** 2.5.0
+**Változat:** 2.6.0
 **Készítők:** Gyuszko55, Krissz55555
 
 > [!IMPORTANT]
 > A Rezsikövető **tájékoztató jellegű** számítás. Nem helyettesíti a szolgáltató számláját; a valódi összeg mindig a számlán szerepel.
 
 > [!NOTE]
+> **Újdonságok a 2.6.0-ban:** villanyfiókonként Árgörbe szenzor (a negyedórás ár holnap éjfélig, minden tarifára ugyanabban az alakban: A2-nél csúcs/völgy, D-nél a keret felett a rugalmas ár); A2 és D tarifánál Legolcsóbb 1/2/4 órás ablak és „Most olcsó” szenzor; új `hu_rezsi.legolcsobb_ablak` szolgáltatás tetszőleges hosszra és határidőre, egyben vagy darabolva, költséggel és megtakarítással.
+>
 > **Újdonságok a 2.5.0-ban:** az Aktuális egységár szenzor attribútumaiban a kedvezményes és a keret feletti (piaci) ár, a hátralévő keret, gáznál m³-ben is, és a várható keretátlépés napja – így egy fűtésvezérlő vagy irányítópult előre látja a drágulást; új `hu_rezsi.osszesites` szolgáltatás: egy hívásra háztartásonként és fiókonként a költség, az árak, a keret, a következő számla és a fizetendő (csak olvas).
 >
 > **Újdonságok a 2.4.1–2.4.17-ben:** több háztartásnál a fiók neve elé a háztartás neve kerül („Otthon – Gáz”), így az azonos nevű fiókok a műveletek fiókválasztójában is megkülönböztethetők (2.4.17); két gázfiók ugyanabból a postafiókból – a gázmérő nélküli (átalányos) fiók nem gyűjti be a mérős fiók számláit, a mérési pont (felhasználási hely) is azonosítja a fiókot (2.4.16); a Telekom-számla havi eszközrészlete a fizetendőben és a folyószámlán, a költségben nem (2.4.15); mérőcsere után a mérőállás-táblázat az új mérő számát mutatja (2.4.14); mérőcsere után a csere előtti és utáni számlák egy fiókban maradnak, a villanyszámla nem kerül a gázfiókba (2.4.13); a Fővárosi Vízművek melléklet nélküli e-mail-értesítőjéből is lesz számla (2.4.12); közös (A1 + H) MVM-folyószámlán túlfizetés mellett nincs fizetendő (a számla „túlfizetésből rendezve”), a közös egyenleg csak az A1 kártyáján látszik, a túlfizetés a számlák időrendjében fogy, és a stornó kötbér-sora már nem csökkenti a túlfizetést (2.4.11); az áttekintőről felvett fiók is begyűjti a postafiókban már meglévő számlákat; MVM gázszámla PDF-ből (e-mailben) a mérő gyári száma és állásai is beolvasódnak; mérőcsere után a fiók a régi és az új mérő számláit is elfogadja (2.4.10); a „Fiók létrehozása” gomb (e-mailben talált, fiók nélküli szolgáltató) egyből a fiók-varázslót nyitja a panelen, előtöltve; frissítés után a régi, elavult e-mailes ajánlatok maguktól újraszámolódnak (2.4.9); új vízmű: DMRV Zrt. – díjszabás, számlaolvasó, e-mailes felismerés (6.5.4); a „Diktáltam a szolgáltatónak” pipa átalányos (részszámlás) vízfióknál is látszik; javítva az e-mailes ajánlat-gombok („Fiók létrehozása”, „Nem kell”) „Ez a kérdés már nem aktuális” hibája, és más vízmű számlája már nem DAKÖV-számla (2.4.8); átalányos víznél diktálás után a következő számla a diktált állás és a legutóbbi számla szerinti (átalánynál a szolgáltató által feltételezett) állás különbségéből, ahogy a szolgáltató számol; diktálás nélkül víznél mindig az átalány (2.4.7); hibajavítás: több havonta számlázó víznél (ALFÖLDVÍZ, DAKÖV) a diktálási időpont lejárta után a fiók nem volt számolható („TypeError: 'decimal.Decimal' object cannot be interpreted as an integer”) (2.4.6); távhőnél a túlfizetésből rendezett (0 Ft-os) számlák követése, a további számlák előrevetítése és a hődíj-átalány a részszámláról (2.4.5); villanynál a kedvezményes keret időszaka a feliratban (2.4.5); a díj-beállítás (szolgáltató, díjszabás, kedvezményes keret, H/A2 regiszterek stb.) módosítása után a lezárt időszakok magától újraszámolódnak ([4.2](#42-fiók-hozzáadása)); a fiók Számlák listájában felül a legújabb; ALFÖLDVÍZ aláírt e-számla és új számlaelrendezés; a távhős melegvíz szennyvize a melegvízmérő állásaiból; kímélő e-mailes számlakeresés (2.4.3); biztonsági és adatvédelmi javítások a HACS-bírálat nyomán (2.4.1–2.4.2).
@@ -1088,6 +1090,9 @@ Minden fiók egy **eszköz** a saját entitásaival (az entitásnevek elején a 
 | D árszabással – különbség (12 hónap) (csak A1 fióknál) | Ft, a 12 lezárt naptári hónap MVM szerint (szenzor nélküli fióknál a mérőállásokból; csak a teljesen ismert hónapok); attribútum: számítás, átlépés szerinti összeg, hónapok, tól–ig, árlista vége |
 | Hátralévő kedvezményes keret (csak kerettel rendelkező díjszabásnál: villany A1, B, H nyári, gáz – víznél nincs) | kWh / MJ |
 | Aktuális egységár | Ft/kWh, Ft/m³; attribútumban (2.5.0): `kedvezmenyes_ar`, `piaci_ar` (keret feletti), `keret_felett`, `hatralevo_keret`, `varhato_keretatlepes`, gáznál `atvaltas` (MJ/m³) és `hatralevo_keret_mert` (m³) |
+| Árgörbe (villany, 2.6.0) | Ft/kWh – a mostani negyedóra ára; attribútumban a görbe negyedóránként holnap éjfélig (`pontok`) és a következő 24 óra min./max./átlag ára. A2-nél csúcs/völgy, D-nél a keret felett a negyedórás rugalmas ár |
+| Legolcsóbb 1/2/4 órás ablak (A2, D; 2.6.0) | időpont – a következő 24 óra legolcsóbb összefüggő ablakának kezdete; attribútumban vége, átlagár, megtakarítás az azonnali indításhoz képest |
+| Most olcsó (A2, D; 2.6.0, bináris) | be, ha a mostani negyedóra ára a következő 24 óra legolcsóbb negyedébe esik; attribútumban küszöb, mostani ár, következő váltás |
 | Éves fogyasztás | áramnál a kedvezményes év eleje (aug. 1.), H-tarifánál a nyári idény eleje (ápr. 16.) óta; más közműnél az éves leolvasás óta |
 | Utolsó lezárt időszak | az utolsó lezárt időszak költsége (az első lezárásig „ismeretlen”) |
 | Befizetve (részszámlák) | az elszámolási évben |
@@ -1166,6 +1171,7 @@ Fejlesztői eszközök → **Műveletek**, vagy automatizálásból. Mindegyik a
 | `hu_rezsi.futoertek_rogzites` | gáz havi fűtőértéke (MJ/m³) |
 | `hu_rezsi.feluliras` | díj vagy szabály felülírása dátumtól |
 | `hu_rezsi.naplo` | lezárt időszakok, mérők, leolvasások (válaszként) |
+| `hu_rezsi.legolcsobb_ablak` | villanyfióknál a legolcsóbb időablak adott hosszra és határidőig, összefüggően vagy darabolva; `kwh` megadásakor költség és megtakarítás forintban (válaszként) |
 | `hu_rezsi.osszesites` | háztartásonként és fiókonként az eddigi és várható költség, egységárak, hátralévő keret, következő számla, fizetendő és lejárt összeg (válaszként; az `otthon` mezővel egy háztartásra szűkíthető) – irányítópulthoz, scripthez, más integrációhoz |
 | `hu_rezsi.csv_export` | CSV a `/config/hu_rezsi/` mappába |
 | `hu_rezsi.v1_import` | átvétel a v1 YAML-csomagból |

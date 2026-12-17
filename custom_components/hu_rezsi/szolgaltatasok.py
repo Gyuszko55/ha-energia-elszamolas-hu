@@ -6,7 +6,7 @@ import csv
 import io
 import re
 import shutil
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -536,6 +536,43 @@ async def naplo(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     }
 
 
+async def legolcsobb_ablak(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """2.6.0: a villanyfiók árgörbéjén a legolcsóbb `hossz` órás ablak a határidőig (csak olvas). Összefüggő vagy
+    darabolható futás; kWh megadásakor a költség és a megtakarítás forintban is (egyenletes fogyasztással)."""
+    from .motor.argorbe import legolcsobb
+    from .sensor import helyi_tz, most_helyi
+
+    koord, sid = _celpont(hass, call.data["device_id"])
+    a = (koord.data or {}).get(sid)
+    if a is None or not a.argorbe:
+        raise ServiceValidationError("Ennek a fióknak nincs árgörbéje (csak villanyfióknál van, és csak ha az ár ismert).")
+    most = most_helyi()
+    hatarido = call.data.get("hatarido")
+    if hatarido is not None:
+        hatarido = dt_util.as_local(hatarido).replace(tzinfo=None) if hatarido.tzinfo else hatarido
+        if hatarido <= most:
+            raise ServiceValidationError("A határidő már elmúlt.")
+    hossz = timedelta(hours=float(call.data["hossz"]))
+    w = legolcsobb(a.argorbe, hossz, tol=most, hatarido=hatarido, darabolhato=call.data.get("darabolhato", False))
+    if w is None:
+        raise ServiceValidationError("A határidőig nincs ennyi ismert árú idő az árgörbén (a görbe holnap végéig tart).")
+    kwh = call.data.get("kwh")
+    ki: dict[str, Any] = {
+        "kezdes": helyi_tz(w.kezdes).isoformat(), "vege": helyi_tz(w.vege).isoformat(),
+        "atlag_ar": round(float(w.atlag_ar), 3),
+        "most_atlag_ar": round(float(w.most_atlag_ar), 3) if w.most_atlag_ar is not None else None,
+        "megtakaritas_ft_kwh": round(float(w.megtakaritas), 3) if w.megtakaritas is not None else None,
+        "szakaszok": [[helyi_tz(t0).isoformat(), helyi_tz(t1).isoformat()] for t0, t1 in w.szakaszok],
+        "gorbe_ig": helyi_tz(a.argorbe[-1].tol + timedelta(minutes=15)).isoformat(),
+    }
+    if kwh is not None:
+        ki["koltseg_ft"] = round(float(w.atlag_ar) * kwh)
+        if w.most_atlag_ar is not None:
+            ki["most_koltseg_ft"] = round(float(w.most_atlag_ar) * kwh)
+            ki["megtakaritas_ft"] = ki["most_koltseg_ft"] - ki["koltseg_ft"]
+    return ki
+
+
 async def osszesites_szolg(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """2.5.0: háztartásonként és fiókonként a költség, egységár, keret, következő számla és fizetendő (csak olvas)."""
     from .osszesites import osszesites
@@ -795,6 +832,19 @@ def regisztral(hass: HomeAssistant) -> None:
     reg(DOMAIN, "email_atnezes", kezelo(email_atnezes), vol.Schema({vol.Optional("otthon"): cv.string}),
         supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, "naplo", kezelo(naplo), vol.Schema({DEV: cv.string}), supports_response=SupportsResponse.ONLY)
+    reg(
+        DOMAIN,
+        "legolcsobb_ablak",
+        kezelo(legolcsobb_ablak),
+        vol.Schema({
+            DEV: cv.string,
+            vol.Required("hossz"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=48)),
+            vol.Optional("hatarido"): cv.datetime,
+            vol.Optional("darabolhato", default=False): cv.boolean,
+            vol.Optional("kwh"): vol.All(vol.Coerce(float), vol.Range(min=0)),
+        }),
+        supports_response=SupportsResponse.ONLY,
+    )
     reg(DOMAIN, "osszesites", kezelo(osszesites_szolg), vol.Schema({vol.Optional("otthon"): cv.string}),
         supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, "csv_export", kezelo(csv_export), vol.Schema({DEV: cv.string}), supports_response=SupportsResponse.OPTIONAL)

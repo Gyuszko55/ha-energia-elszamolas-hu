@@ -383,6 +383,23 @@
       },
       "d_kulonbseg": {
         "name": "Dynamic (D) tariff – difference (12 months)"
+      },
+      "argorbe": {
+        "name": "Price curve"
+      },
+      "legolcsobb_ablak_1h": {
+        "name": "Cheapest 1-hour window"
+      },
+      "legolcsobb_ablak_2h": {
+        "name": "Cheapest 2-hour window"
+      },
+      "legolcsobb_ablak_4h": {
+        "name": "Cheapest 4-hour window"
+      }
+    },
+    "binary_sensor": {
+      "most_olcso": {
+        "name": "Cheap now"
       }
     }
   },
@@ -981,6 +998,32 @@
         "otthon": {
           "name": "Home",
           "description": "Household name; leave empty for all households."
+        }
+      }
+    },
+    "legolcsobb_ablak": {
+      "name": "Cheapest time window",
+      "description": "The cheapest window of the given length before the deadline, on the electricity account's price curve. Read-only.",
+      "fields": {
+        "device_id": {
+          "name": "Account",
+          "description": "Electricity account device."
+        },
+        "hossz": {
+          "name": "Duration",
+          "description": "Run length in hours (rounded up to a quarter hour)."
+        },
+        "hatarido": {
+          "name": "Deadline",
+          "description": "Must finish by then; empty = end of the curve (midnight tomorrow)."
+        },
+        "darabolhato": {
+          "name": "Splittable",
+          "description": "May run in several parts (e.g. EV charging); otherwise in one go."
+        },
+        "kwh": {
+          "name": "Energy",
+          "description": "If given, cost and savings in HUF too."
         }
       }
     }

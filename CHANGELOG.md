@@ -1,5 +1,22 @@
 # Változások
 
+## Rezsikövető 2.6.0 – 2026-12-17
+
+- **Új: Árgörbe szenzor minden villanyfióknál.** Értéke a mostani negyedóra bruttó ára (Ft/kWh, rendszerhasználati
+  díjjal, ÁFÁ-val); attribútumban a görbe negyedóránként holnap éjfélig (`pontok`: időpont, ár, forrás), valamint a
+  következő 24 óra legkisebb, legnagyobb és átlagos ára. Minden tarifára ugyanaz az alak: egyzónásnál (A1, B, H, GEO)
+  a kedvezményes ár a várható keretátlépésig, utána a keret feletti; A2-nél a csúcs- és völgyár a völgyórák szerint;
+  D-nél a keret felett a negyedórás rugalmas ár (MVM-lista vagy HUPX-ból számolt). A `pontok` nem kerül a recorderbe.
+- **Új: Legolcsóbb 1, 2 és 4 órás ablak szenzorok** (A2 és D tarifánál): a következő 24 óra legolcsóbb összefüggő
+  ablakának kezdete; attribútumban a vége, az átlagár, az azonnali indítás átlagára és a megtakarítás Ft/kWh-ban.
+- **Új szolgáltatás: `hu_rezsi.legolcsobb_ablak`.** Villanyfiókra, tetszőleges hosszra (negyedórától 48 óráig) és
+  határidőre; összefüggő vagy darabolható futás (pl. autótöltés); `kwh` megadásakor a költség és a megtakarítás
+  forintban. Csak olvas.
+- **Új: „Most olcsó” bináris szenzor** (A2 és D tarifánál): bekapcsolt, ha a mostani negyedóra ára a következő
+  24 óra legolcsóbb negyedébe esik; attribútumban a küszöb, a mostani ár és a következő váltás ideje. Automatizálásnak
+  (mosógép, bojler, töltő indítása). Lapos árnál mindig kikapcsolt.
+- Az `osszesites` válaszában villanyfióknál a mostani negyedóra ára és a következő 24 óra ártartománya is.
+
 ## Rezsikövető 2.5.0 – 2026-12-17
 
 - **Új: az Aktuális egységár szenzor attribútumai.** `kedvezmenyes_ar` és (keretes díjszabásnál) `piaci_ar` – a keret

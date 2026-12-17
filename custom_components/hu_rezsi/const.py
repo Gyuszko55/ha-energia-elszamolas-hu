@@ -1,7 +1,7 @@
 """Rezsikövető – állandók."""
 
 DOMAIN = "hu_rezsi"
-PLATFORMS = ["sensor"]
+PLATFORMS = ["sensor", "binary_sensor"]
 FIOK = "fiok"  # alárendelt bejegyzés (config subentry) típusa
 SZIGET = "sziget"  # szigetüzemi energiarendszer (kísérleti) – külön alárendelt típus, nem fiók
 POSTAFIOK = "postafiok"  # e-mail fiók (IMAP) a számlák beolvasásához – külön alárendelt típus, nem fiók

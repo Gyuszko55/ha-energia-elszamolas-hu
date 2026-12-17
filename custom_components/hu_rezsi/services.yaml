@@ -103,6 +103,32 @@ feluliras:
 naplo:
   fields:
     device_id: *fiok
+legolcsobb_ablak:
+  fields:
+    device_id: *fiok
+    hossz:
+      required: true
+      example: 2
+      selector:
+        number:
+          min: 0.25
+          max: 48
+          step: 0.25
+          unit_of_measurement: h
+    hatarido:
+      selector:
+        datetime:
+    darabolhato:
+      default: false
+      selector:
+        boolean:
+    kwh:
+      selector:
+        number:
+          min: 0
+          max: 200
+          step: 0.1
+          unit_of_measurement: kWh
 osszesites:
   fields:
     otthon:

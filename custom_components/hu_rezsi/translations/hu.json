@@ -383,6 +383,23 @@
       },
       "d_kulonbseg": {
         "name": "D árszabással – különbség (12 hónap)"
+      },
+      "argorbe": {
+        "name": "Árgörbe"
+      },
+      "legolcsobb_ablak_1h": {
+        "name": "Legolcsóbb 1 órás ablak"
+      },
+      "legolcsobb_ablak_2h": {
+        "name": "Legolcsóbb 2 órás ablak"
+      },
+      "legolcsobb_ablak_4h": {
+        "name": "Legolcsóbb 4 órás ablak"
+      }
+    },
+    "binary_sensor": {
+      "most_olcso": {
+        "name": "Most olcsó"
       }
     }
   },
@@ -981,6 +998,32 @@
         "otthon": {
           "name": "Otthon",
           "description": "A háztartás neve; üresen az összes háztartás."
+        }
+      }
+    },
+    "legolcsobb_ablak": {
+      "name": "Legolcsóbb időablak",
+      "description": "A villanyfiók árgörbéjén a legolcsóbb időablak a megadott hosszra és határidőig. Csak olvas.",
+      "fields": {
+        "device_id": {
+          "name": "Fiók",
+          "description": "Villanyfiók eszköze."
+        },
+        "hossz": {
+          "name": "Hossz",
+          "description": "A futás hossza órában (negyedórára felfelé kerekítve)."
+        },
+        "hatarido": {
+          "name": "Határidő",
+          "description": "Eddig be kell fejeződnie; üresen a görbe végéig (holnap éjfél)."
+        },
+        "darabolhato": {
+          "name": "Darabolható",
+          "description": "Több részletben is futhat (pl. autótöltés); egyébként egyben."
+        },
+        "kwh": {
+          "name": "Energia",
+          "description": "Ha megadod, a költség és a megtakarítás forintban is."
         }
       }
     }
