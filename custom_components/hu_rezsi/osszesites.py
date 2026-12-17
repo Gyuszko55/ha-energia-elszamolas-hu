@@ -1,0 +1,128 @@
+"""2.5.0: géppel olvasható összesítés – a `hu_rezsi.osszesites` szolgáltatás válasza.
+
+Egy hívásra háztartásonként és fiókonként az eddigi és várható költség, az egységár (kedvezményes / keret feletti), a
+hátralévő keret, a következő számla és a kifizetetlen összeg. Belépési pont más integrációknak, irányítópultnak,
+scripteknek és hangvezérlésnek: nem kell húsz szenzort egyenként lekérdezni. Csak olvas, semmit nem módosít.
+
+A háztartás-összegek ugyanabból a függvényből jönnek, mint a háztartás „Rezsi eddig / várható / esedékes” szenzorai.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+
+from .beallitas import fix_dijas
+from .const import CONF_KOZMU, DOMAIN
+
+
+def honapok(a: Any) -> int:
+    """Hány hónapos az elszámolási időszak (negyedévnél 3)."""
+    return max(1, (a.ig.year - a.tol.year) * 12 + a.ig.month - a.tol.month)
+
+
+def haztartas_reszek(koord: Any, fajta: str) -> dict[str, int]:
+    """A háztartás fiókjainak havi része (eddig | varhato | esedekes), fióknév szerint – a háztartás-szenzorok forrása."""
+    out: dict[str, int] = {}
+    for sid, a in (koord.data or {}).items():
+        sub = koord.fiokok().get(sid)
+        if fajta == "esedekes":
+            uton = sum(x["osszeg"] for x in (a.uton_szamlak or []))
+            if a.esedekes or uton:
+                out[sub.title if sub else sid] = (a.esedekes or {}).get("e_havi_osszesen", 0) + uton
+            continue
+        if a.nyitott is None:
+            continue
+        e = a.nyitott.eddig if fajta == "eddig" else a.nyitott.varhato
+        # Havi összesítő: átalánynál a fizetendő (napra leosztva), egyébként a költség; a több hónapos
+        # (pl. negyedéves) időszakból a havi rész.
+        if sub and fix_dijas(sub.data):
+            # Fix díjas (pl. negyedéves szemétszállítás): csak az esedékesség hónapjában, a teljes összeggel.
+            out[sub.title] = (a.esedekes or {}).get("e_havi_osszesen", 0)
+        elif a.atalany:
+            out[sub.title if sub else sid] = a.atalany["eddig" if fajta == "eddig" else "havi"]
+        else:
+            out[sub.title if sub else sid] = int(round(e.osszesen_ft / honapok(a)))
+    return out
+
+
+def _f(x: Decimal | float | None, jegy: int = 2) -> float | None:
+    return None if x is None else round(float(x), jegy)
+
+
+def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None) -> dict[str, Any]:
+    from .sensor import _keret_egyseg, keret_mert  # körkörös import nélkül
+
+    ki: dict[str, Any] = {"sid": sid, "nev": sub.title, "kozmu": sub.data.get(CONF_KOZMU)}
+    if fiz:
+        ki |= {"fizetendo_ft": fiz["nyitott_ft"], "lejart_ft": fiz["lejart_ft"], "hatarido": fiz["hatarido"],
+               "meg_nem_szamlazott_ft": fiz["varhato_ft"]}
+    if a is None:
+        return ki | {"hiba": "még nincs számolt adat"}
+    if a.hiba:
+        return ki | {"hiba": a.hiba}
+    ki |= {"egyseg": a.egyseg, "megszunt": bool(a.megszunt)}
+    ny = a.nyitott
+    if ny is not None:
+        ki |= {
+            "idoszak": [a.tol.isoformat(), a.ig.isoformat()] if a.tol and a.ig else None,
+            "eddig_ft": int(ny.eddig.osszesen_ft), "varhato_ft": int(ny.varhato.osszesen_ft),
+            "eddig_mennyiseg": _f(ny.eddig.mennyiseg, 3), "varhato_mennyiseg": _f(ny.varhato.mennyiseg, 3),
+        }
+    if a.aktualis_ar is not None:
+        ki["aktualis_ar"] = _f(a.aktualis_ar, 3)
+        r = a.ar_reszletek or {}
+        if r:
+            ki["kedvezmenyes_ar"] = _f(r["kedvezmenyes"], 3)
+            if r["keretes"]:
+                ki["piaci_ar"] = _f(r["piaci"], 3)
+    if ny is not None and ny.hatralevo_keret is not None:
+        ki |= {"hatralevo_keret": _f(ny.hatralevo_keret, 1), "keret_egyseg": _keret_egyseg(a),
+               "varhato_keretatlepes": ny.varhato_keretatlepes.isoformat() if ny.varhato_keretatlepes else None}
+        ki |= keret_mert(a)
+    es = a.esedekes or {}
+    if es.get("kovetkezo_datum") or es.get("kovetkezo_osszeg"):
+        kd = es.get("kovetkezo_datum")
+        ki["kovetkezo_szamla"] = {"datum": kd.isoformat() if hasattr(kd, "isoformat") else kd,
+                                  "osszeg_ft": es.get("kovetkezo_osszeg")}
+    if a.egyenleg is not None:
+        ki["varhato_eves_egyenleg_ft"] = int(a.egyenleg.varhato_egyenleg)
+    return ki
+
+
+def osszesites(hass: HomeAssistant, otthon: str | None = None, ma: date | None = None) -> dict[str, Any]:
+    """A szolgáltatás válasza. `otthon`: a háztartás neve vagy entry_id-ja (kis- és nagybetű mindegy); üresen mind."""
+    from .panel import fiok_fizetendok  # körkörös import nélkül
+
+    ma = ma or date.today()
+    hazak, kesz = [], True
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if otthon and otthon.strip().casefold() not in (entry.title.casefold(), entry.entry_id.casefold()):
+            continue
+        if entry.state is not ConfigEntryState.LOADED:
+            kesz = False
+            hazak.append({"entry_id": entry.entry_id, "nev": entry.title, "hiba": "a háztartás nincs betöltve", "fiokok": []})
+            continue
+        koord = entry.runtime_data
+        kesz = kesz and koord.data is not None and getattr(koord, "dijnet_kesz", True)
+        fiz = {x["sid"]: x for x in fiok_fizetendok(koord, ma)} if koord.data is not None else {}
+        fiokok = [_fiok(sid, sub, (koord.data or {}).get(sid), fiz.get(sid)) for sid, sub in koord.fiokok().items()]
+        eddig, varhato, esedekes = (haztartas_reszek(koord, f) for f in ("eddig", "varhato", "esedekes"))
+        hazak.append({
+            "entry_id": entry.entry_id, "nev": entry.title,
+            "eddig_ft": sum(eddig.values()) if eddig else None,
+            "varhato_ft": sum(varhato.values()) if varhato else None,
+            "esedekes_ft": sum(esedekes.values()) if esedekes else None,
+            "fizetendo_ft": sum(x.get("fizetendo_ft", 0) for x in fiokok),
+            "lejart_ft": sum(x.get("lejart_ft", 0) for x in fiokok),
+            "kovetkezo_hatarido": min((x["hatarido"] for x in fiokok if x.get("hatarido")), default=None),
+            "fiokok": fiokok,
+        })
+    if otthon and not hazak:
+        raise ServiceValidationError(f"Nincs ilyen nevű háztartás: {otthon}")
+    return {"ma": ma.isoformat(), "kesz": kesz, "haztartasok": hazak}

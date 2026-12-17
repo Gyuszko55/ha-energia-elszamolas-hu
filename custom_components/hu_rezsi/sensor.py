@@ -22,6 +22,7 @@ from .koordinator import FiokAllapot, RezsiKoordinator
 from .modell import szelet_dict
 from . import sziget_ha
 from .eszkoznev import fiok_eszkoznev
+from .osszesites import haztartas_reszek, honapok
 
 MAX_NAPLO = 24
 EGYENLEG_KULCSOK = {"befizetve", "varhato_eves_koltseg", "varhato_egyenleg"}
@@ -116,9 +117,36 @@ class FiokLeiras(SensorEntityDescription):
     elerheto: Callable[[FiokAllapot], bool] = lambda a: a.nyitott is not None
 
 
-def honapok(a: FiokAllapot) -> int:
-    """Hány hónapos az elszámolási időszak (negyedévnél 3)."""
-    return max(1, (a.ig.year - a.tol.year) * 12 + a.ig.month - a.tol.month)
+def keret_mert(a: FiokAllapot) -> dict[str, Any]:
+    """2.5.0: a hátralévő keret a mért egységben is, ha az elszámolási egység más (gáz: MJ → m³, az aktuális
+    fűtőértékkel) – hogy az árral (Ft/m³) egy egységben legyen."""
+    ny, r = a.nyitott, a.ar_reszletek or {}
+    if ny is None or ny.hatralevo_keret is None or not r.get("szorzo"):
+        return {}
+    return {"hatralevo_keret_mert": _f(ny.hatralevo_keret / r["szorzo"], 1), "mert_egyseg": a.egyseg}
+
+
+def ar_attr(a: FiokAllapot) -> dict[str, Any]:
+    """2.5.0: az Aktuális egységár attribútumai – a kedvezményes és a keret feletti (piaci) ár a mért egységben, a
+    hátralévő keret és a várható keretátlépés napja, hogy más integráció (pl. fűtésvezérlő) előre lássa a drágulást."""
+    r = a.ar_reszletek
+    if not r:
+        return {}
+    ny = a.nyitott
+    ki: dict[str, Any] = {"keretes": r["keretes"], "kedvezmenyes_ar": _f(r["kedvezmenyes"], 3)}
+    if r["keretes"]:
+        ki["piaci_ar"] = _f(r["piaci"], 3)
+        ki["keret_felett"] = r["ar"] == r["piaci"] and r["piaci"] != r["kedvezmenyes"]
+        if ny is not None:
+            ki["hatralevo_keret"] = _f(ny.hatralevo_keret, 1) if ny.hatralevo_keret is not None else None
+            ki["keret_egyseg"] = _keret_egyseg(a)
+            ki["varhato_keretatlepes"] = ny.varhato_keretatlepes.isoformat() if ny.varhato_keretatlepes else None
+            ki |= keret_mert(a)
+    if r.get("szorzo"):
+        ki["atvaltas"] = _f(r["szorzo"], 4)  # elszámolási egység / mért egység (gáz: MJ/m³)
+    return ki
+
+
 
 
 def idenyszakok(e: Any) -> dict[str, Any] | None:
@@ -226,7 +254,7 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
             "varhato_keretatlepes": a.nyitott.varhato_keretatlepes.isoformat()
             if a.nyitott.varhato_keretatlepes
             else None
-        },
+        } | keret_mert(a),
         elerheto=lambda a: a.nyitott is not None and a.nyitott.hatralevo_keret is not None,
     ),
     FiokLeiras(
@@ -235,6 +263,7 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
         suggested_display_precision=2,
         ertek=lambda a: _f(a.aktualis_ar, 3),
         egyseg=lambda a: f"{PENZNEM}/{a.egyseg}",
+        attr=lambda a: ar_attr(a),
         elerheto=lambda a: a.aktualis_ar is not None,
     ),
     FiokLeiras(
@@ -555,29 +584,7 @@ class HaztartasOsszesen(CoordinatorEntity[RezsiKoordinator], SensorEntity):
         )
 
     def _reszek(self) -> dict[str, int]:
-        koord = self.coordinator
-        out: dict[str, int] = {}
-        for sid, a in (koord.data or {}).items():
-            if self._fajta == "esedekes":
-                sub = koord.fiokok().get(sid)
-                uton = sum(x["osszeg"] for x in (a.uton_szamlak or []))
-                if a.esedekes or uton:
-                    out[sub.title if sub else sid] = (a.esedekes or {}).get("e_havi_osszesen", 0) + uton
-                continue
-            if a.nyitott is None:
-                continue
-            e = a.nyitott.eddig if self._fajta == "eddig" else a.nyitott.varhato
-            sub = koord.fiokok().get(sid)
-            # Havi összesítő: átalánynál a fizetendő (napra leosztva), egyébként a költség; a több hónapos
-            # (pl. negyedéves) időszakból a havi rész.
-            if sub and fix_dijas(sub.data):
-                # Fix díjas (pl. negyedéves szemétszállítás): csak az esedékesség hónapjában, a teljes összeggel.
-                out[sub.title] = (a.esedekes or {}).get("e_havi_osszesen", 0)
-            elif a.atalany:
-                out[sub.title if sub else sid] = a.atalany["eddig" if self._fajta == "eddig" else "havi"]
-            else:
-                out[sub.title if sub else sid] = int(round(e.osszesen_ft / honapok(a)))
-        return out
+        return haztartas_reszek(self.coordinator, self._fajta)
 
     @property
     def native_value(self) -> int | None:

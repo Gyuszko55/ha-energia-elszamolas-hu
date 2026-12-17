@@ -164,6 +164,7 @@ class FiokAllapot:
     eves_fogyasztas: Decimal | None = None
     eves_kezdet: date | None = None  # az Éves fogyasztás számolásának kezdete (áram: a jogszabály szerinti év)
     aktualis_ar: Decimal | None = None
+    ar_reszletek: dict[str, Any] | None = None  # 2.5.0: kedvezményes/piaci ár, keretes-e, MJ/m³ szorzó (_ar_reszletek)
     utolso_lezart: dict[str, Any] | None = None
     egyenleg: EvesEgyenleg | None = None
     napelem: napelem.NapelemEredmeny | None = None
@@ -1559,7 +1560,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 nyitott=ny,
                 eves_bazis=fiok.eves_bazis,
                 eves_fogyasztas=eves, eves_kezdet=eves_kezdet,
-                aktualis_ar=self._aktualis_ar(fiok, ny, most),
+                aktualis_ar=(arr := self._ar_reszletek(fiok, ny, most)) and arr["ar"],
+                ar_reszletek=arr,
                 utolso_lezart=lezartak[-1] if lezartak else None,
                 egyenleg=egyenleg,
                 egyenleg_hiba=egyenleg_hiba,
@@ -4058,6 +4060,12 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
 
     def _aktualis_ar(self, fiok: Fiok, ny: NyitottIdoszak, most: datetime) -> Decimal | None:
         """A következő elfogyasztott egység ára a mért egységben (gáznál Ft/m³), a HA Energia irányítópulthoz."""
+        r = self._ar_reszletek(fiok, ny, most)
+        return r["ar"] if r else None
+
+    def _ar_reszletek(self, fiok: Fiok, ny: NyitottIdoszak, most: datetime) -> dict[str, Any] | None:
+        """2.5.0: a mai szelet ára a mért egységben – {ar (a következő egységé), kedvezmenyes, piaci (a keret
+        átlépése utáni ár), keretes, szorzo (elszámolási egység / mért egység, gáznál MJ/m³; egyébként None)}."""
         for s in ny.eddig.szeletek:
             if s.csatorna.startswith("h_") and s.keret == 0 and s.keret is not None:
                 continue  # H-regiszter a saját idényén kívül: nem ez a „következő kWh” ára
@@ -4066,17 +4074,22 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 if idx != "teli":
                     continue
             if datetime.combine(s.tol, datetime.min.time()) <= most < datetime.combine(s.ig, datetime.min.time()):
-                ar = s.egysegar_kedvezmenyes if s.keret is None or (s.elszamolt or s.mennyiseg) < s.keret else s.egysegar_piaci
+                kedv, piaci = s.egysegar_kedvezmenyes, s.egysegar_piaci
                 erv = self.tar.felold(_hozzarendeles(fiok, s.tol), s.tol, fiok.szolgaltato, fiok.feluliras)
                 atv = erv.szabalyok.get("atvaltas")
                 if erv.szabalyok.get("csatornadij") and fiok.csatornak[0].csatornadij_aktiv and erv.dijak.get("csatorna_m3"):
                     # Víz: a csatornadíj is a következő m³ ára (az almérő levonását itt nem vesszük figyelembe).
                     afa = erv.dijak.get("afa")
-                    ar = ar + erv.dijak["csatorna_m3"] * (1 + Decimal(afa) / 100 if afa is not None else 1)
+                    cs = erv.dijak["csatorna_m3"] * (1 + Decimal(afa) / 100 if afa is not None else 1)
+                    kedv, piaci = kedv + cs, piaci + cs
+                szorzo = None
                 if atv:
                     fe, _ = futoertek(s.tol, atv, fiok)
-                    ar = ar * fe * Decimal(atv.get("korrekcios_tenyezo_alap", 1))
-                return ar
+                    szorzo = fe * Decimal(atv.get("korrekcios_tenyezo_alap", 1))
+                    kedv, piaci = kedv * szorzo, piaci * szorzo
+                keretes = s.keret is not None
+                ar = kedv if not keretes or (s.elszamolt or s.mennyiseg) < s.keret else piaci
+                return {"ar": ar, "kedvezmenyes": kedv, "piaci": piaci, "keretes": keretes, "szorzo": szorzo}
         return None
 
 

@@ -973,6 +973,16 @@
           "description": "Only this household's e-mail accounts; empty = all."
         }
       }
+    },
+    "osszesites": {
+      "name": "Get summary",
+      "description": "Per household and account: cost so far and expected, unit price (discounted and above the allowance), remaining allowance, next bill and amount payable. Read-only.",
+      "fields": {
+        "otthon": {
+          "name": "Home",
+          "description": "Household name; leave empty for all households."
+        }
+      }
     }
   },
   "options": {

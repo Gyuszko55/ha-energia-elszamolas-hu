@@ -973,6 +973,16 @@
           "description": "Csak ennek az otthonnak az e-mail fiókjai; üresen mindé."
         }
       }
+    },
+    "osszesites": {
+      "name": "Összesítés lekérése",
+      "description": "Háztartásonként és fiókonként az eddigi és várható költség, az egységár (kedvezményes és keret feletti), a hátralévő keret, a következő számla és a fizetendő összeg. Csak olvas, semmit nem módosít.",
+      "fields": {
+        "otthon": {
+          "name": "Otthon",
+          "description": "A háztartás neve; üresen az összes háztartás."
+        }
+      }
     }
   },
   "options": {

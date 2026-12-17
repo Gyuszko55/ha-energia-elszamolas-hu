@@ -1,5 +1,17 @@
 # Változások
 
+## Rezsikövető 2.5.0 – 2026-12-17
+
+- **Új: az Aktuális egységár szenzor attribútumai.** `kedvezmenyes_ar` és (keretes díjszabásnál) `piaci_ar` – a keret
+  átlépése utáni ár, a mért egységben (gáznál Ft/m³) –, `keret_felett`, `hatralevo_keret`, `keret_egyseg`,
+  `varhato_keretatlepes`, gáznál `atvaltas` (MJ/m³) és a keret m³-ben (`hatralevo_keret_mert`). Így más integráció
+  (pl. egy fűtésvezérlő) előre látja, mikor és mennyire drágul az energia. A Hátralévő kedvezményes keret szenzor gáznál
+  szintén megkapja a m³-es értéket.
+- **Új szolgáltatás: `hu_rezsi.osszesites`.** Egy hívásra háztartásonként és fiókonként az eddigi és várható költség, a
+  mennyiség, az egységárak, a hátralévő keret, a következő számla, a kifizetetlen és a lejárt összeg. Csak olvas; az
+  `otthon` mezővel egy háztartásra szűkíthető. Irányítópultnak, scriptnek, hangvezérlésnek és más integrációknak.
+  A háztartás-összegek ugyanabból a számításból jönnek, mint a háztartás összesítő szenzorai.
+
 ## Rezsikövető 2.4.17 – 2026-12-16
 
 - **Új: több háztartásnál a fiók neve elé a háztartás neve kerül (#6).** Ha egynél több háztartás

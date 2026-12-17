@@ -536,6 +536,13 @@ async def naplo(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     }
 
 
+async def osszesites_szolg(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """2.5.0: háztartásonként és fiókonként a költség, egységár, keret, következő számla és fizetendő (csak olvas)."""
+    from .osszesites import osszesites
+
+    return osszesites(hass, call.data.get("otthon"))
+
+
 async def csv_export(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     koord, sid = _celpont(hass, call.data["device_id"])
     tarolt = koord.tarolo.fiok(sid)
@@ -788,6 +795,8 @@ def regisztral(hass: HomeAssistant) -> None:
     reg(DOMAIN, "email_atnezes", kezelo(email_atnezes), vol.Schema({vol.Optional("otthon"): cv.string}),
         supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, "naplo", kezelo(naplo), vol.Schema({DEV: cv.string}), supports_response=SupportsResponse.ONLY)
+    reg(DOMAIN, "osszesites", kezelo(osszesites_szolg), vol.Schema({vol.Optional("otthon"): cv.string}),
+        supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, "csv_export", kezelo(csv_export), vol.Schema({DEV: cv.string}), supports_response=SupportsResponse.OPTIONAL)
     reg(
         DOMAIN,

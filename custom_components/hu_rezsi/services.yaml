@@ -103,6 +103,11 @@ feluliras:
 naplo:
   fields:
     device_id: *fiok
+osszesites:
+  fields:
+    otthon:
+      selector:
+        text:
 csv_export:
   fields:
     device_id: *fiok

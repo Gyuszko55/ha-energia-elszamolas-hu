@@ -175,6 +175,7 @@ A háztartáson: **Rezsi eddig összesen** és **Rezsi várható összesen**.
 | `hu_rezsi.merocsere` | A régi mérő lezárása és új nyitása – a fogyasztás folytonos marad |
 | `hu_rezsi.feluliras` | Díj felülírása dátumtól, pl. `dijak.energia_piaci` |
 | `hu_rezsi.naplo` | Lezárt időszakok, mérők, leolvasások (válaszként) |
+| `hu_rezsi.osszesites` | Háztartásonként és fiókonként költség, egységárak (kedvezményes / keret feletti), keret, következő számla, fizetendő (válaszként, csak olvas; `otthon` szűrő) |
 | `hu_rezsi.csv_export` | CSV a `/config/hu_rezsi/` mappába |
 | `hu_rezsi.v1_import` | Átvétel a v1 csomagból (alapból próbafuttatás) |
 | `hu_rezsi.szamla_rogzites` | Kézi számla (kelte, összeg, típus, sorszám, időszak, záró mérőállás, fűtőérték) – mint egy beolvasott; időszak nélkül a kelte előtt zárult, még nem számlázott időszakhoz rendeli |
