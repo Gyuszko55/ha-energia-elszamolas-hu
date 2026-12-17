@@ -53,6 +53,7 @@ from .const import (
     CONF_ALMERO_FORRAS,
     CONF_ALMERO_KEZDO,
     CONF_BETAPLALAS,
+    CONF_TERMELES,
     CONF_CSATORNADIJ,
     CONF_NAPELEM,
     CONF_DIJNET,
@@ -102,6 +103,7 @@ from .const import (
     DOMAIN,
     FIOK,
     SZIGET,
+    RESZSZAMLA,
     POSTAFIOK,
     CONF_EMAIL_AUTO,
     CONF_EMAIL_CIM,
@@ -129,7 +131,7 @@ FELTETELES = {
     CONF_ELSZAMOLAS_MOD, CONF_FIZETESI_MOD, CONF_IDOSZAK_MOD, CONF_IDOSZAK_NAP, CONF_KERET_AKTIV, CONF_SZOBASZAM,
     CONF_TUZHELY, CONF_GYARI_SZAM, CONF_BEEPITVE, CONF_KEZDO_ALLAS, CONF_FORRAS, CONF_FORRAS_TIPUS, CONF_SZORZO,
     CONF_FORRAS_KORREKCIO, CONF_FORRAS_TOL, CONF_PROFIL_FORRAS, CONF_H_TELI, CONF_H_NYARI, CONF_A2_CSUCS, CONF_A2_VOLGY,
-    CONF_NAPELEM, CONF_BETAPLALAS, CONF_CSATORNADIJ, CONF_ALMERO, CONF_ALMERO_FORRAS, CONF_ALMERO_BEEPITVE,
+    CONF_NAPELEM, CONF_BETAPLALAS, CONF_TERMELES, CONF_CSATORNADIJ, CONF_ALMERO, CONF_ALMERO_FORRAS, CONF_ALMERO_BEEPITVE,
     CONF_ALMERO_KEZDO, CONF_GAZMERO_TELJESITMENY, CONF_LEGTERFOGAT, CONF_FUTES_GJ_HO, CONF_KOZOSSEG_TIPUS, CONF_LAKASSZAM, CONF_SZAMLA_MAPPA,
     CONF_SZAMLA_MEROK, CONF_SZAMLAZAS_HONAP, CONF_ELSZAMOLAS_HONAP, CONF_KOV_EVES, CONF_ATALANY_MENNYISEG, CONF_RESZSZAMLA_OSSZEG,
     CONF_RESZSZAMLA_DB, CONF_ELOZO_EV,
@@ -186,7 +188,7 @@ class RezsiConfigFlow(ConfigFlow, domain=DOMAIN):
     @classmethod
     @callback
     def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
-        return {FIOK: FiokFlow, SZIGET: SzigetFlow, POSTAFIOK: PostafiokFlow}
+        return {FIOK: FiokFlow, SZIGET: SzigetFlow, POSTAFIOK: PostafiokFlow, RESZSZAMLA: ReszszamlaFlow}
 
 
 class OtthonBeallitasFlow(OptionsFlow):
@@ -485,6 +487,9 @@ class FiokFlow(ConfigSubentryFlow):
             mezok[vol.Optional(CONF_BETAPLALAS, **({"description": {"suggested_value": ajanlott}} if ajanlott else {}))] = EntitySelector(
                 EntitySelectorConfig(domain="sensor")
             )
+            mezok[vol.Optional(CONF_TERMELES, **self._javasolt(CONF_TERMELES))] = EntitySelector(  # 2.7.0
+                EntitySelectorConfig(domain="sensor", device_class="energy")
+            )
         if self._adat.get(CONF_DIJSZABAS) == "gaz/lakossagi_b1":
             mezok[vol.Required(CONF_GAZMERO_TELJESITMENY, default=self._alap(CONF_GAZMERO_TELJESITMENY, 25))] = NumberSelector(
                 NumberSelectorConfig(min=20, max=10000, step="any", mode=NumberSelectorMode.BOX, unit_of_measurement="m³/h")
@@ -620,6 +625,33 @@ class SzigetFlow(ConfigSubentryFlow):
                 EntitySelectorConfig(domain="sensor", device_class="energy", multiple=True)
             )
         return self.async_show_form(step_id="forrasok", data_schema=vol.Schema(mezok), description_placeholders={"nev": self._adat.get("nev", "")})
+
+
+class ReszszamlaFlow(ConfigSubentryFlow):
+    """2.7.0: fogyasztói részszámla – név, a fiók, és az almérő szenzora (a fiók mértékegységében)."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._urlap(user_input, None)
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._urlap(user_input, self._get_reconfigure_subentry())
+
+    async def _urlap(self, user_input: dict[str, Any] | None, regi: Any) -> SubentryFlowResult:
+        fiokok = {sid: s.title for sid, s in self._get_entry().subentries.items() if s.subentry_type == FIOK}
+        if user_input is not None:
+            adat = {"fiok": user_input["fiok"], "forras": user_input["forras"]}
+            if regi is not None:
+                return self.async_update_and_abort(self._get_entry(), regi, title=user_input["nev"], data=adat)
+            return self.async_create_entry(title=user_input["nev"], data=adat)
+        r = dict(regi.data) if regi is not None else {}
+        mezok: dict[Any, Any] = {
+            vol.Required("nev", default=regi.title if regi is not None else "Fűtés"): TextSelector(),
+            vol.Required("fiok", **({"default": r["fiok"]} if r.get("fiok") in fiokok else {})): SelectSelector(
+                SelectSelectorConfig(options=[{"value": k, "label": v} for k, v in fiokok.items()], mode=SelectSelectorMode.DROPDOWN)),
+            vol.Required("forras", **({"description": {"suggested_value": r["forras"]}} if r.get("forras") else {})): EntitySelector(
+                EntitySelectorConfig(domain="sensor")),
+        }
+        return self.async_show_form(step_id="user", data_schema=vol.Schema(mezok))
 
 
 class PostafiokFlow(ConfigSubentryFlow):

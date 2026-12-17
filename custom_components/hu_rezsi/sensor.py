@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -18,17 +18,17 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .beallitas import fix_dijas, reszszamlas
-from .const import CONF_DIJSZABAS, CONF_KERET_AKTIV, CONF_KOZMU, CONF_NAPELEM, CONF_SZAMLA_MAPPA, DOMAIN, PENZNEM
+from .const import CONF_DIJSZABAS, CONF_FORRAS, CONF_KERET_AKTIV, CONF_KOZMU, CONF_NAPELEM, CONF_SZAMLA_MAPPA, DOMAIN, PENZNEM
 from .koordinator import FiokAllapot, RezsiKoordinator
 from .modell import szelet_dict
-from . import sziget_ha
+from . import reszszamla_ha, sziget_ha
 from .eszkoznev import fiok_eszkoznev
 from .osszesites import haztartas_reszek, honapok
 from .motor.argorbe import NEGYED, legolcsobb
 
 MAX_NAPLO = 24
 EGYENLEG_KULCSOK = {"befizetve", "varhato_eves_koltseg", "varhato_egyenleg"}
-NAPELEM_KULCSOK = {"betaplalas", "betaplalas_jovairas", "napelem_egyenleg"}
+NAPELEM_KULCSOK = {"betaplalas", "betaplalas_jovairas", "napelem_egyenleg", "onfogyasztas", "onellatas", "napelem_tobblet"}
 # 2.4.1: az Utolsó számla szenzoron csak ezek – az ügyfél adatai (név, cím, azonosítók, mérő), a tételek, a fizetési mód
 # és a fájlnév a felvevőbe és az előzményekbe kerülnének, minden felhasználónak láthatóan
 UTOLSO_SZAMLA_ATTR = ("sorszam", "kelte", "osszeg", "tipus", "idoszak", "hatarido", "szamlak_szama")
@@ -425,6 +425,46 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
         attr=_napelem_attr,
         elerheto=lambda a: a.napelem is not None,
     ),
+    FiokLeiras(  # 2.7.0: az elmúlt 12 hónap a legolcsóbb díjszabáson mennyivel lett volna kevesebb
+        key="tarifa_ajanlo",
+        translation_key="tarifa_ajanlo",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement=PENZNEM,
+        suggested_display_precision=0,
+        ertek=lambda a: a.tarifa_ajanlo["megtakaritas_ft"],
+        attr=lambda a: {k: a.tarifa_ajanlo.get(k) for k in ("legolcsobb", "jelenlegi", "tarifak", "tol", "ig", "mennyiseg",
+                                                            "lefedettseg", "hiba")},
+        elerheto=lambda a: bool(a.tarifa_ajanlo) and a.tarifa_ajanlo.get("megtakaritas_ft") is not None,
+    ),
+    FiokLeiras(  # 2.7.0: termelés − betáplálás, az elszámolás időszakára
+        key="onfogyasztas",
+        translation_key="onfogyasztas",
+        device_class=SensorDeviceClass.ENERGY,
+        suggested_display_precision=1,
+        ertek=lambda a: a.napelem_onfogy["onfogyasztas"],
+        egyseg=lambda a: "kWh",
+        attr=lambda a: {k: a.napelem_onfogy[k] for k in ("termeles", "onfogyasztas_ertek_ft", "vetel_ar")},
+        elerheto=lambda a: bool(a.napelem_onfogy) and a.napelem_onfogy.get("onfogyasztas") is not None,
+    ),
+    FiokLeiras(
+        key="onellatas",
+        translation_key="onellatas",
+        suggested_display_precision=1,
+        ertek=lambda a: a.napelem_onfogy["onellatas"],
+        egyseg=lambda a: "%",
+        attr=lambda a: {k: a.napelem_onfogy[k] for k in ("termeles", "onfogyasztas")},
+        elerheto=lambda a: bool(a.napelem_onfogy) and a.napelem_onfogy.get("onellatas") is not None,
+    ),
+    FiokLeiras(  # 2.7.0: a betáplálás átlaga az elmúlt órában – erre épít az ütemező és a HC
+        key="napelem_tobblet",
+        translation_key="napelem_tobblet",
+        device_class=SensorDeviceClass.POWER,
+        suggested_display_precision=2,
+        ertek=lambda a: a.napelem_onfogy["tobblet_kw"],
+        egyseg=lambda a: "kW",
+        attr=lambda a: {k: a.napelem_onfogy[k] for k in ("betap_ar", "vetel_ar", "tobblet_haszon_ft_kwh")},
+        elerheto=lambda a: bool(a.napelem_onfogy) and a.napelem_onfogy.get("tobblet_kw") is not None,
+    ),
     FiokLeiras(
         key="napelem_egyenleg",
         translation_key="napelem_egyenleg",
@@ -592,6 +632,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 for leiras in FIOK_LEIRASOK
                 if (leiras.key != "hatralevo_keret" or keret)
                 and (leiras.key != "d_kulonbseg" or sub.data.get(CONF_DIJSZABAS) == "villany/a1")
+                and (leiras.key != "tarifa_ajanlo" or (sub.data.get(CONF_DIJSZABAS) in ("villany/a1", "villany/a2")
+                                                      and sub.data.get(CONF_FORRAS) and sub.data.get(CONF_NAPELEM, "nincs") == "nincs"))
                 and (leiras.key not in ARGORBE_KULCSOK | ABLAK_KULCSOK or sub.data.get(CONF_KOZMU) == "villany")
                 and (leiras.key not in ABLAK_KULCSOK or sub.data.get(CONF_DIJSZABAS) in ABLAK_DIJSZABASOK)
                 and (leiras.key not in EGYENLEG_KULCSOK | {"atalany_havi"} or reszszamlas(sub.data))
@@ -610,6 +652,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
              if k != "halozati_reszarany" or "halozat" in szerepek],
             config_subentry_id=sid,
         )
+    # 2.7.0: fogyasztói részszámlák – a folyó időszak mennyisége, költsége és részaránya.
+    for sid, sub in reszszamla_ha.reszszamlak(koord).items():
+        async_add_entities([ReszszamlaSzenzor(koord, sid, fiok_eszkoznev(hass, entry, sub.title), k, nev)
+                            for k, nev in RESZSZAMLA_SZENZOROK], config_subentry_id=sid)
     # Új fiók felvételekor az újratöltés versenyhelyzetbe kerülhet: ha egy fiók még nincs a számolt
     # adatok között, azonnal újraszámolunk (különben az entitásai a következő frissítésig elérhetetlenek).
     if set(koord.fiokok()) - set(koord.data or {}):
@@ -747,6 +793,60 @@ class HaztartasFizetendo(CoordinatorEntity[RezsiKoordinator], SensorEntity):
             "fiokok": {x["nev"]: {"fizetendo": x["nyitott_ft"], "lejart": x["lejart_ft"], "meg_nem_szamlazott": x["varhato_ft"]}
                        for x in nyitott},
         }
+
+
+RESZSZAMLA_SZENZOROK = [
+    ("mennyiseg", "Fogyasztás (időszak)"),
+    ("koltseg_ft", "Költség (időszak)"),
+    ("reszarany", "Részarány (időszak)"),
+]
+
+
+class ReszszamlaSzenzor(CoordinatorEntity[RezsiKoordinator], SensorEntity):
+    """2.7.0: fogyasztói részszámla – a reszszamla_ha eredményéből; a hónap és az árak attribútumban."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, koord: RezsiKoordinator, sid: str, nev: str, kulcs: str, felirat: str) -> None:
+        super().__init__(koord)
+        self._sid, self._kulcs = sid, kulcs
+        self._attr_unique_id = f"{sid}_reszszamla_{kulcs}"
+        self._attr_name = felirat
+        if kulcs == "koltseg_ft":
+            self._attr_native_unit_of_measurement = "Ft"
+            self._attr_device_class = SensorDeviceClass.MONETARY
+            self._attr_state_class = SensorStateClass.TOTAL
+        elif kulcs == "reszarany":
+            self._attr_native_unit_of_measurement = "%"
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, sid)}, name=nev, manufacturer="Rezsikövető", model="Fogyasztói részszámla",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def _e(self) -> dict[str, Any]:
+        return self.coordinator.reszszamla_allapot.get(self._sid) or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and bool(self._e) and not self._e.get("hiba") and self._e.get(self._kulcs) is not None
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        if self._kulcs == "mennyiseg":
+            return self._e.get("egyseg")
+        return self._attr_native_unit_of_measurement
+
+    @property
+    def native_value(self) -> Any:
+        return self._e.get(self._kulcs)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        e = self._e
+        return {k: e.get(k) for k in ("fiok", "idoszak", "honap_mennyiseg", "honap_koltseg_ft", "atlagar", "aktualis_ar",
+                                      "fiok_mennyiseg", "forras", "hiba") if k in e}
 
 
 SZIGET_SZENZOROK = [

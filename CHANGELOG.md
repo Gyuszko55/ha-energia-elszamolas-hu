@@ -1,5 +1,24 @@
 # Változások
 
+## Rezsikövető 2.7.0 – 2026-12-17
+
+- **Új: fogyasztói részszámla.** Egy fiók mögötti almérő (fűtés, autótöltő, hőszivattyú, bojler) része a számlából:
+  Beállítások → Rezsikövető → az otthon → **Részszámla hozzáadása** – név, a fiók, és egy folyamatosan növekvő
+  számláló-szenzor a fiók mértékegységében (gázfióknál m³, pl. a HC Thermostat 0.115 „Fűtés fogyasztása”; villanynál
+  kWh). Szenzorok: Fogyasztás, Költség (a fiók eddigi átlagárán, alapdíjjal) és Részarány a folyó számlázási időszakra;
+  a folyó hónap, az átlagár és a következő egység ára attribútumban. Az `osszesites` válaszában a fiók alatt
+  (`reszszamlak`). A számláló visszaesése (csere, nullázás) nem fogyasztás. Mentésből visszaállításkor a részszámla a
+  visszaállított fiókra mutat.
+- **Új: napelemes önfogyasztás, önellátás és többlet** (napelemes villanyfióknál, az új *Napelem-termelés szenzora*
+  mezővel): Önfogyasztás (termelés − betáplálás, kWh), Önellátás (önfogyasztás ÷ (önfogyasztás + vételezés), %) az
+  elszámolás időszakára, az önfogyasztás értéke Ft-ban; Napelem-többlet (a betáplálás átlaga az elmúlt órában, kW),
+  attribútumban az átvételi és a vételi ár és a különbségük – ennyit ér egy kWh többlet, ha a házban használod fel.
+  Szaldónál, amíg a vételezés több, a betáplált kWh értéke a vételi ár.
+- **Új: Tarifa-ajánló (12 hónap)** A1 és A2 villanyfióknál (napelem nélkül, fogyasztás-szenzorral): az elmúlt 12 hónap
+  órás fogyasztását A1-en és A2-n is kiszámolja (alapdíjjal, kerettel), az A1-nél meglévő D-összevetésből a D-t is;
+  értéke a megtakarítás a legolcsóbb díjszabással, attribútumban a díjszabásonkénti összeg és az órás adat
+  lefedettsége (80 % alatt nem ajánl). Naponta egyszer számol. A H, B és GEO külön mérőkörre szól, ezért nincs benne.
+
 ## Rezsikövető 2.6.0 – 2026-12-17
 
 - **Új: Árgörbe szenzor minden villanyfióknál.** Értéke a mostani negyedóra bruttó ára (Ft/kWh, rendszerhasználati

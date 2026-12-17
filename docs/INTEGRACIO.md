@@ -176,6 +176,8 @@ A háztartáson: **Rezsi eddig összesen** és **Rezsi várható összesen**.
 | `hu_rezsi.feluliras` | Díj felülírása dátumtól, pl. `dijak.energia_piaci` |
 | `hu_rezsi.naplo` | Lezárt időszakok, mérők, leolvasások (válaszként) |
 | `hu_rezsi.legolcsobb_ablak` | Villanyfiók árgörbéjén a legolcsóbb ablak (`hossz` óra, `hatarido`, `darabolhato`, `kwh`); válaszként kezdés, vége, átlagár, megtakarítás, szakaszok. Görbe: `motor/argorbe.py` (`gorbe`, `legolcsobb`), koordinátor `_argorbe` |
+| Részszámla (2.7.0) | `reszszamla` alárendelt bejegyzés (fiók + számláló-szenzor); számolás `reszszamla_ha.py` (`novekmeny`, `szorzo`, `eredmeny`), a fiókok után, a koordinátor `reszszamla_allapot`-jában |
+| Önfogyasztás, tarifa-ajánló (2.7.0) | `motor/napelem.onfogyasztas`, `betap_ar`; `motor/tarifa_ajanlo.ajanlas` (A1/A2 az órás statisztikán, naponta egyszer, koordinátor `_tarifa_ajanlo`) |
 | `hu_rezsi.osszesites` | Háztartásonként és fiókonként költség, egységárak (kedvezményes / keret feletti), keret, következő számla, fizetendő (válaszként, csak olvas; `otthon` szűrő) |
 | `hu_rezsi.csv_export` | CSV a `/config/hu_rezsi/` mappába |
 | `hu_rezsi.v1_import` | Átvétel a v1 csomagból (alapból próbafuttatás) |

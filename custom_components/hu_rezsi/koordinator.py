@@ -23,6 +23,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_TERMELES,
     FIX_DIJAS,
     CONF_KOV_EVES,
     CONF_DIJSZABAS,
@@ -83,6 +84,7 @@ from .szamla_import import (
     szamlazasi_eltolas, ujraertekel, sajat_ertek, kezi_idoszak_potlas, automatikus_rendezes, storno_parositas,
 )
 from . import fizetes, kifogas, kimutatas, sziget_ha
+from . import reszszamla_ha
 from .modell import kovetkezo_idopont, szenzor_ertek, frissitesi_perc, FORRAS_PROBAK
 from .motor.kovetkezo_szamla import diktalas_szerint_szamlaz, kovetkezo_szamla_idoszak
 from .modell import utem_szerinti_diktalas, kezdo_origo_szinkron, kezdopont, mero_szinkron, dij_szinkron, diktalasi_ablak, diktalasi_hatarok, betaplalas_csatorna, d, kezdo_almero, elozo_bazis, eredmeny_tarolhato, elszamolasi_napok, fiok_motorba, kezdo_mero
@@ -170,6 +172,8 @@ class FiokAllapot:
     utolso_lezart: dict[str, Any] | None = None
     egyenleg: EvesEgyenleg | None = None
     napelem: napelem.NapelemEredmeny | None = None
+    tarifa_ajanlo: dict[str, Any] | None = None  # 2.7.0: motor/tarifa_ajanlo.ajanlas
+    napelem_onfogy: dict[str, Any] | None = None  # 2.7.0: termelés, önfogyasztás, önellátás, többlet (napelem.onfogyasztas)
     utolso_szamla: dict[str, Any] | None = None
     elszamolas: VarhatoElszamolas | None = None
     szamla_stat: dict[str, Any] | None = None
@@ -348,6 +352,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         self.mappa_halasztva = True
         # Jóváhagyásra váró (a számlamappába érkezett) számlák előnézete fiókonként: mi változna a jóváhagyással.
         self.elonezet: dict[str, dict[str, Any]] = {}
+        self._tarifa_tar: dict[str, tuple[date, dict[str, Any] | None]] = {}  # 2.7.0: tarifa-ajánló naponta
+        self.reszszamla_allapot: dict[str, dict[str, Any]] = {}  # 2.7.0: fogyasztói részszámlák (reszszamla_ha)
         self.sziget_allapot: dict[str, dict[str, Any]] = {}  # szigetüzemi rendszerek (kísérleti, sziget_ha)
         self.email: Any = None  # számlák e-mailből (email_ha.EmailFigyelo) – az __init__ köti be
         self._elonezet_kulcs: dict[str, Any] = {}
@@ -864,6 +870,42 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             "oras_adat": bool(fiok.d_napok),
         }
 
+    async def _tarifa_ajanlo(self, sid: str, sub: ConfigSubentry, fiok: Fiok, most: datetime,
+                             d: dict[str, Any] | None) -> dict[str, Any] | None:
+        """2.7.0: A1/A2 (és a D-különbségből D) az elmúlt 12 hónap órás fogyasztásán; naponta egyszer számol."""
+        from .motor import tarifa_ajanlo  # noqa: PLC0415
+
+        forras, dsz = sub.data.get(CONF_FORRAS), sub.data.get(CONF_DIJSZABAS)
+        if sub.data.get(CONF_KOZMU) != "villany" or dsz not in tarifa_ajanlo.JELOLTEK or not forras \
+                or sub.data.get(CONF_NAPELEM, "nincs") != "nincs":
+            return None
+        tar = self._tarifa_tar.get(sid)
+        if tar is not None and tar[0] == most.date():
+            return tar[1]
+        try:
+            tz = dt_util.get_default_time_zone()
+            kezd = datetime.combine(most.date() - timedelta(days=367), datetime.min.time(), tz)
+            stat = await get_instance(self.hass).async_add_executor_job(
+                statistics_during_period, self.hass, kezd, None, {forras}, "hour", None, {"state"})
+            orak: list[tuple[datetime, Decimal]] = []
+            elozo: Decimal | None = None
+            for r in stat.get(forras, []):
+                if r.get("state") is None:
+                    elozo = None
+                    continue
+                ertek = Decimal(str(r["state"]))
+                k = dt_util.utc_from_timestamp(r["start"]) if isinstance(r["start"], (int, float)) else r["start"]
+                if elozo is not None and ertek >= elozo:
+                    orak.append((dt_util.as_local(k).replace(tzinfo=None), ertek - elozo))
+                elozo = ertek
+            e = await self.hass.async_add_executor_job(
+                tarifa_ajanlo.ajanlas, fiok, self.tar, dsz, orak, most.date(), (d or {}).get("kulonbseg_12ho") if d else None)
+        except Exception as err:  # noqa: BLE001 – kiegészítő: a fiók számolását nem állítja meg
+            _LOGGER.debug("%s: tarifa-ajánló nem számolható", sub.title, exc_info=True)
+            e = {"hiba": str(err)}
+        self._tarifa_tar[sid] = (most.date(), e)
+        return e
+
     async def _zona_fiok(self, sub: ConfigSubentry, fiok: Fiok, tol: datetime) -> Fiok:
         """A2 regiszter-szenzorok nélkül: a fogyasztás-szenzor órás statisztikájából naponként a völgy- és az összes
         fogyasztás, hogy a motor órára pontosan bontsa csúcsra és völgyre (lásd motor/zona.py)."""
@@ -1062,6 +1104,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             valtozott = True
         # Szigetüzemi rendszerek (kísérleti): külön, a fiókoktól függetlenül; hibájuk a fiókokat nem érinti.
         self.sziget_allapot = await sziget_ha.szamol_mind(self, most)
+        self.reszszamla_allapot = await reszszamla_ha.szamol_mind(self, kimenet, most)
         if valtozott:
             await self.tarolo.ment()
         # Pénzügyi teljesítés: a Díjnet-integráció kifizetett számlái (a fájlok gyorsítótárazva, csak változáskor olvasva).
@@ -1569,6 +1612,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 egyenleg=egyenleg,
                 egyenleg_hiba=egyenleg_hiba,
                 napelem=napelem_e,
+                napelem_onfogy=(await self._onfogyasztas(sub, fiok, napelem_e, betap_sz, most, arr and arr["ar"])
+                                if napelem_e is not None and betap_sz is not None else None),
                 utolso_szamla=_utolso_szamla(tarolt),
                 elszamolas=elszamolas,
                 atalany=atalany_e,
@@ -1593,11 +1638,12 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 megszunt=tarolt.get("megszunt") if veg else None,
                 szunetel=szunetel_e,
                 szamla_allasok=szamla_allasok,
-                d_osszevetes=(
+                d_osszevetes=(dd := (
                     (self._d_osszevetes(fiok, tarolt, ny, most) or {}) | {"szaldo_napelem": sub.data.get(CONF_NAPELEM) == "szaldo"}
                     | self._d_12ho_mezok(sid, sub, most)
                     if sub.data.get(CONF_DIJSZABAS) == "villany/a1" and (fiok.d_napok or fiok.d_ar_napok) else None
-                ),
+                )),
+                tarifa_ajanlo=await self._tarifa_ajanlo(sid, sub, fiok, most, dd),
             ),
             lezart_valt,
         )
@@ -4046,6 +4092,33 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             return napelem.brutto(fiok, self.tar, tol, ig, vetel, betap, meres_vege=most)
         bazis = fiok.eves_bazis or tol
         return napelem.szaldo(fiok, self.tar, bazis, egy_ev_mulva(bazis), vetel, betap, meres_vege=most)
+
+    async def _onfogyasztas(self, sub: ConfigSubentry, fiok: Fiok, n: napelem.NapelemEredmeny, betap: Szamlalo,
+                            most: datetime, vetel_ar: Decimal | None) -> dict[str, Any] | None:
+        """2.7.0: önfogyasztás/önellátás a termelés-számlálóból, többlet az elmúlt óra betáplálásából; hibája csak naplóz."""
+        from .reszszamla_ha import novekmeny, szorzo  # noqa: PLC0415
+
+        try:
+            ora = betap.fogyasztas(most - timedelta(hours=1), most)[0] if betap.pontok and betap.pontok[0].ido <= most - timedelta(hours=1) else None
+            termeles = betaplalas = None
+            eid = sub.data.get(CONF_TERMELES)
+            allapot = self.hass.states.get(eid) if eid else None
+            sz = szorzo(allapot.attributes.get("unit_of_measurement") if allapot else None, "kWh")
+            if allapot is not None and sz is not None:
+                tol = datetime.combine(n.tol, datetime.min.time())
+                sor = await self._sorozat(eid, tol, most)
+                if sor:
+                    termeles = novekmeny(sor, tol) * sz
+                b_eid = sub.data.get(CONF_BETAPLALAS)
+                b_all = self.hass.states.get(b_eid) if b_eid else None
+                b_sz = szorzo(b_all.attributes.get("unit_of_measurement") if b_all else None, "kWh")
+                if b_all is not None and b_sz is not None and (b_sor := await self._sorozat(b_eid, tol, most)):
+                    betaplalas = novekmeny(b_sor, tol) * b_sz
+            return napelem.onfogyasztas(n, termeles, ora, vetel_ar, napelem.betap_ar(fiok, self.tar, n, most.date(), vetel_ar),
+                                        betaplalas)
+        except Exception:  # noqa: BLE001 – kiegészítő adat: a fiók számolását nem állítja meg
+            _LOGGER.debug("%s: önfogyasztás nem számolható", sub.title, exc_info=True)
+            return None
 
     def _szaldo_keret(self, fiok: Fiok, n: napelem.NapelemEredmeny, most: datetime) -> dict[str, Any] | None:
         """Szaldó: az éves kedvezményes keret (2 523 kWh) a nettó vételezésre vonatkozik, az elszámolási év elejétől."""

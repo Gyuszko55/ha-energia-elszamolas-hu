@@ -91,7 +91,8 @@
             "kozosseg_tipus": "Fogyasztói közösség típusa",
             "lakasszam": "Lakások száma",
             "a2_csucs_forras": "Csúcsidőszaki regiszter (1.8.1) szenzora (opcionális)",
-            "a2_volgy_forras": "Völgyidőszaki regiszter (1.8.2) szenzora (opcionális)"
+            "a2_volgy_forras": "Völgyidőszaki regiszter (1.8.2) szenzora (opcionális)",
+            "termeles_entitas": "Napelem-termelés szenzora (2.7.0)"
           },
           "data_description": {
             "gyari_szam": "A számlán a mérőállás-sor elején álló hosszú szám (pl. 1300000000000002). Ez köti a számlákat ehhez a fiókhoz.",
@@ -113,7 +114,8 @@
             "kozosseg_tipus": "Társasház / lakásszövetkezet: a kedvezményes keret (lakásszám + 1) × 63 645 MJ/év. Családi fogyasztói közösség: lakásszám × 63 645 MJ/év.",
             "lakasszam": "A közös gázmérőre kötött önálló lakások száma.",
             "a2_csucs_forras": "A2 kétzónás tarifánál a két regiszter külön ár. Ha mindkettő szenzorát megadod, külön mérődik és számolódik. Nélkülük a fenti mérőállás-szenzor órás adataiból bontja csúcsra és völgyre (völgy: munkanapon 22–06, nyári időszámításban 23–07 óra, hétvégén és ünnepnap egész nap); ahol nincs órás adat, az órák arányából becsül. A 2 523 kWh-s keret közös.",
-            "a2_volgy_forras": "A csúcsidőszakival együtt."
+            "a2_volgy_forras": "A csúcsidőszakival együtt.",
+            "termeles_entitas": "A napelem termelésének folyamatosan növekvő számlálója (kWh). Megadva: önfogyasztás, önellátás és a többlet haszna."
           }
         },
         "szamlak": {
@@ -299,6 +301,27 @@
       "abort": {
         "reconfigure_successful": "A beállítás mentve."
       }
+    },
+    "reszszamla": {
+      "initiate_flow": {
+        "user": "Részszámla hozzáadása",
+        "reconfigure": "Részszámla módosítása"
+      },
+      "entry_type": "Fogyasztói részszámla",
+      "abort": {
+        "reconfigure_successful": "A részszámla módosítva."
+      },
+      "step": {
+        "user": {
+          "title": "Fogyasztói részszámla",
+          "description": "Egy fiók almérője (fűtés, autótöltő, hőszivattyú, bojler): a rá eső mennyiség, költség és részarány. A forrás folyamatosan növekvő számláló a fiók mértékegységében (gázfióknál m³, pl. a HC „Fűtés fogyasztása”; villanynál kWh).",
+          "data": {
+            "nev": "Név",
+            "fiok": "Fiók",
+            "forras": "Almérő szenzora"
+          }
+        }
+      }
     }
   },
   "entity": {
@@ -395,6 +418,18 @@
       },
       "legolcsobb_ablak_4h": {
         "name": "Legolcsóbb 4 órás ablak"
+      },
+      "onfogyasztas": {
+        "name": "Önfogyasztás"
+      },
+      "onellatas": {
+        "name": "Önellátás"
+      },
+      "napelem_tobblet": {
+        "name": "Napelem-többlet"
+      },
+      "tarifa_ajanlo": {
+        "name": "Tarifa-ajánló (12 hónap)"
       }
     },
     "binary_sensor": {

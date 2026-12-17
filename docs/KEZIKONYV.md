@@ -1,12 +1,14 @@
 # Rezsikövető – telepítési és kezelési kézikönyv
 
-**Változat:** 2.6.0
+**Változat:** 2.7.0
 **Készítők:** Gyuszko55, Krissz55555
 
 > [!IMPORTANT]
 > A Rezsikövető **tájékoztató jellegű** számítás. Nem helyettesíti a szolgáltató számláját; a valódi összeg mindig a számlán szerepel.
 
 > [!NOTE]
+> **Újdonságok a 2.7.0-ban:** fogyasztói részszámla (egy fiók almérője – fűtés, autótöltő, hőszivattyú – mennyiséggel, költséggel, részaránnyal; a HC Thermostat „Fűtés fogyasztása” így a gázszámla fűtési része lesz); napelemes fióknál önfogyasztás, önellátás és napelem-többlet; Tarifa-ajánló: az elmúlt 12 hónap A1-en, A2-n (és D-n) mennyi lett volna.
+>
 > **Újdonságok a 2.6.0-ban:** villanyfiókonként Árgörbe szenzor (a negyedórás ár holnap éjfélig, minden tarifára ugyanabban az alakban: A2-nél csúcs/völgy, D-nél a keret felett a rugalmas ár); A2 és D tarifánál Legolcsóbb 1/2/4 órás ablak és „Most olcsó” szenzor; új `hu_rezsi.legolcsobb_ablak` szolgáltatás tetszőleges hosszra és határidőre, egyben vagy darabolva, költséggel és megtakarítással.
 >
 > **Újdonságok a 2.5.0-ban:** az Aktuális egységár szenzor attribútumaiban a kedvezményes és a keret feletti (piaci) ár, a hátralévő keret, gáznál m³-ben is, és a várható keretátlépés napja – így egy fűtésvezérlő vagy irányítópult előre látja a drágulást; új `hu_rezsi.osszesites` szolgáltatás: egy hívásra háztartásonként és fiókonként a költség, az árak, a keret, a következő számla és a fizetendő (csak olvas).
@@ -256,6 +258,7 @@ A **kézi leolvasás mindig erősebb** a szenzornál: a Rezsikövető a szenzor 
 | **Csatornadíj** | víz | be (az almérőé automatikusan levonódik) |
 | **Napelem (kísérleti)** | villany | *Nincs* / *Bruttó* / *Szaldó* |
 | **Betáplálás-szenzor (2.8.0)** | villany, napelem | a hálózatba visszatáplált energia szenzora |
+| **Napelem-termelés szenzora (2.7.0)** | villany, napelem | a termelés folyamatosan növekvő számlálója (kWh); megadva: Önfogyasztás, Önellátás |
 
 ---
 
@@ -493,6 +496,15 @@ Szigetüzemi – vagy hálózati tartalékos, generátoros – energiarendszer k
 - **Az otthon összesítőjében** egy Ft nélküli sor: a rendszer folyó havi fogyasztása, PV-termelése és önellátottsága (a rezsiösszegbe nem számít).
 - **Szenzorok:** a folyó hónap fogyasztása, PV, akku töltés/kisütés, hálózat, generátor (kWh), önellátottság, hálózati részarány (%), adatminőség.
 - **Amit nem csinál:** PV → ház és PV → akku megosztását akkus rendszerben nem becsüli; Ft-megtakarítás, amortizáció, elveszett (visszaszabályozott) PV-termelés nincs.
+
+### 6.9 Fogyasztói részszámla (2.7.0)
+
+Egy fiók mögötti almérő – fűtés, autótöltő, hőszivattyú, bojler – része a számlából. Nem külön fiók: a rezsiösszegbe nem számít külön, a fiók összegének egy része.
+
+- **Felvétel:** Beállítások → Eszközök és szolgáltatások → Rezsikövető → az otthon → **Részszámla hozzáadása**: név, a fiók, és egy folyamatosan növekvő számláló-szenzor a fiók mértékegységében. Gázfióknál m³ (pl. a HC Thermostat 0.115 „Fűtés fogyasztása”), villanynál kWh (Wh, MWh is jó). Más mértékegységnél a részszámla hibát jelez.
+- **Szenzorok:** Fogyasztás, Költség és Részarány a fiók folyó számlázási időszakára. A költség a fiók eddigi átlagárán számol (az időszak eddigi összege alapdíjjal ÷ a mennyiség), így a részszámlák és a maradék együtt kiadják a számlát. Attribútumban a folyó hónap mennyisége és költsége, az átlagár és a következő egység ára (aktuális ár).
+- **Számlálóhibák:** a visszaesés (mérőcsere, nullázás) nem fogyasztás – utána az új állás számít.
+- **Az `osszesites` válaszában** a fiók alatt, `reszszamlak` listában.
 
 ## 7. A Rezsikövető panel
 
@@ -1092,6 +1104,9 @@ Minden fiók egy **eszköz** a saját entitásaival (az entitásnevek elején a 
 | Aktuális egységár | Ft/kWh, Ft/m³; attribútumban (2.5.0): `kedvezmenyes_ar`, `piaci_ar` (keret feletti), `keret_felett`, `hatralevo_keret`, `varhato_keretatlepes`, gáznál `atvaltas` (MJ/m³) és `hatralevo_keret_mert` (m³) |
 | Árgörbe (villany, 2.6.0) | Ft/kWh – a mostani negyedóra ára; attribútumban a görbe negyedóránként holnap éjfélig (`pontok`) és a következő 24 óra min./max./átlag ára. A2-nél csúcs/völgy, D-nél a keret felett a negyedórás rugalmas ár |
 | Legolcsóbb 1/2/4 órás ablak (A2, D; 2.6.0) | időpont – a következő 24 óra legolcsóbb összefüggő ablakának kezdete; attribútumban vége, átlagár, megtakarítás az azonnali indításhoz képest |
+| Tarifa-ajánló (12 hónap) (A1, A2; 2.7.0) | Ft – ennyivel lett volna olcsóbb az elmúlt 12 hónap a legolcsóbb díjszabáson (A1, A2, A1-nél D); attribútumban díjszabásonként az összeg, az órás adat lefedettsége |
+| Önfogyasztás, Önellátás (napelem; 2.7.0) | kWh / % – termelés − betáplálás, illetve önfogyasztás ÷ (önfogyasztás + vételezés), az elszámolás időszakára; a termelés-szenzorral |
+| Napelem-többlet (napelem; 2.7.0) | kW – a betáplálás átlaga az elmúlt órában; attribútumban átvételi és vételi ár, a különbségük (egy kWh többlet házon belüli haszna) |
 | Most olcsó (A2, D; 2.6.0, bináris) | be, ha a mostani negyedóra ára a következő 24 óra legolcsóbb negyedébe esik; attribútumban küszöb, mostani ár, következő váltás |
 | Éves fogyasztás | áramnál a kedvezményes év eleje (aug. 1.), H-tarifánál a nyári idény eleje (ápr. 16.) óta; más közműnél az éves leolvasás óta |
 | Utolsó lezárt időszak | az utolsó lezárt időszak költsége (az első lezárásig „ismeretlen”) |

@@ -311,6 +311,8 @@ async def befejezes(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if m.REGI_ID in s.data or s.data.get("email_postafiokok"):
             data = {k: v for k, v in s.data.items() if k != m.REGI_ID}
             data = m.email_hivatkozas_atkulcsol(data, terkep) or data
+            if s.subentry_type == "reszszamla" and data.get("fiok") in terkep:  # 2.7.0: a részszámla fiókja
+                data = {**data, "fiok": terkep[data["fiok"]]}
             hass.config_entries.async_update_subentry(entry, s, data=data)
     hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != JEGY})
     _LOGGER.info("%s: visszaállítva (%d alárendelt bejegyzés)", entry.title, len(terkep))

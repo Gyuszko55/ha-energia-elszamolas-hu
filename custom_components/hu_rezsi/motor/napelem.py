@@ -110,3 +110,37 @@ def idoszak_betaplalas(betap: Szamlalo, tol: date, ig: date, most: datetime) -> 
         resz_eddig = _profil_resz(tol, vege.date(), "napelem")
         varhato = eddig * _profil_resz(tol, ig, "napelem") / resz_eddig if resz_eddig > 0 and (vege - t0).days >= 3 else eddig
     return {"eddig": round(float(eddig), 1), "varhato": round(float(varhato), 1)}
+
+
+def onfogyasztas(n: NapelemEredmeny, termeles: Decimal | None, tobblet_ora: Decimal | None,
+                 vetel_ar: Decimal | None, betap_ar: Decimal | None, betaplalas: Decimal | None = None) -> dict[str, float | None]:
+    """2.7.0: önfogyasztás és önellátás a termelés-számlálóból (az elszámolás időszakára).
+
+    önfogyasztás = termelés − betáplálás; önellátás = önfogyasztás ÷ (önfogyasztás + vételezés). A többlet a betáplálás
+    átlaga az elmúlt órában (kW). Egy önfogyasztott kWh értéke a vételi ár (ennyit nem kell venni), egy betáplált kWh-é
+    az átvételi ár: a különbség, amit a többlet házon belüli felhasználása ér."""
+    ki: dict[str, float | None] = {"termeles": None, "onfogyasztas": None, "onellatas": None,
+                                   "tobblet_kw": None if tobblet_ora is None else round(float(max(tobblet_ora, Decimal(0))), 3),
+                                   "vetel_ar": None if vetel_ar is None else round(float(vetel_ar), 3),
+                                   "betap_ar": None if betap_ar is None else round(float(betap_ar), 3),
+                                   "tobblet_haszon_ft_kwh": None, "onfogyasztas_ertek_ft": None}
+    if vetel_ar is not None and betap_ar is not None:
+        ki["tobblet_haszon_ft_kwh"] = round(float(vetel_ar - betap_ar), 3)
+    if termeles is None:
+        return ki
+    # a betáplálás ugyanabból a szenzorsorból, mint a termelés (ha megvan) – így a kettő ugyanattól a ponttól számít
+    onf = max(termeles - (n.betaplalas if betaplalas is None else betaplalas), Decimal(0))
+    ossz = onf + n.vetelezes
+    ki |= {"termeles": round(float(termeles), 3), "onfogyasztas": round(float(onf), 3),
+           "onellatas": round(float(onf / ossz * 100), 1) if ossz > 0 else None}
+    if vetel_ar is not None:
+        ki["onfogyasztas_ertek_ft"] = round(float(onf * vetel_ar))
+    return ki
+
+
+def betap_ar(fiok: Fiok, tar: DijszabasTar, n: NapelemEredmeny, nap: date, vetel_ar: Decimal | None) -> Decimal | None:
+    """egy betáplált kWh értéke: bruttónál az átvételi ár; szaldónál, amíg a vételezés több, a vételi ár (beszámít),
+    utána a többlet alacsony átvételi ára."""
+    if n.mod == "szaldo" and n.vetelezes > n.betaplalas:
+        return vetel_ar
+    return _ar(tar, fiok, nap, "betaplalas_brutto" if n.mod == "brutto" else "szaldo_tobblet")

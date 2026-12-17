@@ -91,7 +91,8 @@
             "kozosseg_tipus": "Consumer community type",
             "lakasszam": "Number of flats",
             "a2_csucs_forras": "Peak register (1.8.1) sensor (optional)",
-            "a2_volgy_forras": "Off-peak register (1.8.2) sensor (optional)"
+            "a2_volgy_forras": "Off-peak register (1.8.2) sensor (optional)",
+            "termeles_entitas": "Solar production sensor (2.7.0)"
           },
           "data_description": {
             "beepitve": "The day the reading below was valid. Do not use today if you upload older bills – readings before the start date are not imported.",
@@ -113,7 +114,8 @@
             "kozosseg_tipus": "Condominium / housing cooperative: discounted allowance (flats + 1) × 63,645 MJ/year. Family community: flats × 63,645 MJ/year.",
             "lakasszam": "Number of separate flats on the shared gas meter.",
             "a2_csucs_forras": "A2 two-zone tariff: peak and off-peak are priced separately. With both register sensors they are measured separately. Without them the meter sensor above is split by its hourly statistics (off-peak: working days 22–06, 23–07 in summer time, weekends and public holidays all day); where hourly data is missing, it estimates from the share of hours. The 2,523 kWh allowance is shared.",
-            "a2_volgy_forras": "Together with the peak one."
+            "a2_volgy_forras": "Together with the peak one.",
+            "termeles_entitas": "The solar production's growing counter (kWh). Given: self-consumption, self-sufficiency and the surplus's value."
           }
         },
         "szamlak": {
@@ -299,6 +301,27 @@
       "abort": {
         "reconfigure_successful": "Settings saved."
       }
+    },
+    "reszszamla": {
+      "initiate_flow": {
+        "user": "Add a sub-meter",
+        "reconfigure": "Change the sub-meter"
+      },
+      "entry_type": "Sub-meter",
+      "abort": {
+        "reconfigure_successful": "The sub-meter was changed."
+      },
+      "step": {
+        "user": {
+          "title": "Sub-meter",
+          "description": "A meter behind an account (heating, a car charger, a heat pump, a boiler): its quantity, cost and share. The source is a growing counter in the account's unit (m³ for gas, e.g. HC's Heating consumption; kWh for electricity).",
+          "data": {
+            "nev": "Name",
+            "fiok": "Account",
+            "forras": "Sub-meter sensor"
+          }
+        }
+      }
     }
   },
   "entity": {
@@ -395,6 +418,18 @@
       },
       "legolcsobb_ablak_4h": {
         "name": "Cheapest 4-hour window"
+      },
+      "onfogyasztas": {
+        "name": "Self-consumption"
+      },
+      "onellatas": {
+        "name": "Self-sufficiency"
+      },
+      "napelem_tobblet": {
+        "name": "Solar surplus"
+      },
+      "tarifa_ajanlo": {
+        "name": "Tariff advisor (12 months)"
       }
     },
     "binary_sensor": {

@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
 from .beallitas import fix_dijas
-from .const import CONF_KOZMU, DOMAIN
+from .const import CONF_KOZMU, DOMAIN, RESZSZAMLA
 
 
 def honapok(a: Any) -> int:
@@ -117,6 +117,13 @@ def osszesites(hass: HomeAssistant, otthon: str | None = None, ma: date | None =
         kesz = kesz and koord.data is not None and getattr(koord, "dijnet_kesz", True)
         fiz = {x["sid"]: x for x in fiok_fizetendok(koord, ma)} if koord.data is not None else {}
         fiokok = [_fiok(sid, sub, (koord.data or {}).get(sid), fiz.get(sid)) for sid, sub in koord.fiokok().items()]
+        # 2.7.0: a fiókok részszámlái (fűtés, töltő…) a fiók alatt
+        for sub_sid, rsub in (getattr(getattr(koord, "config_entry", None), "subentries", None) or {}).items():
+            if rsub.subentry_type == RESZSZAMLA:
+                r = (getattr(koord, "reszszamla_allapot", {}) or {}).get(sub_sid)
+                for f in fiokok:
+                    if f["sid"] == rsub.data.get("fiok") and r:
+                        f.setdefault("reszszamlak", []).append({"sid": sub_sid, **r})
         eddig, varhato, esedekes = (haztartas_reszek(koord, f) for f in ("eddig", "varhato", "esedekes"))
         hazak.append({
             "entry_id": entry.entry_id, "nev": entry.title,

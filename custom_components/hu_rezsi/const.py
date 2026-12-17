@@ -4,6 +4,7 @@ DOMAIN = "hu_rezsi"
 PLATFORMS = ["sensor", "binary_sensor"]
 FIOK = "fiok"  # alárendelt bejegyzés (config subentry) típusa
 SZIGET = "sziget"  # szigetüzemi energiarendszer (kísérleti) – külön alárendelt típus, nem fiók
+RESZSZAMLA = "reszszamla"  # 2.7.0: fogyasztói részszámla – egy fiók almérője (fűtés, töltő…), nem fiók
 POSTAFIOK = "postafiok"  # e-mail fiók (IMAP) a számlák beolvasásához – külön alárendelt típus, nem fiók
 
 # E-mail fiók (postafiók subentry) mezői. A jelszó a bejegyzés adataiban van (mint más integrációknál), de a
@@ -57,6 +58,7 @@ CONF_DIJNET = "dijnet_szolgaltato"  # a Díjnet-integráció számláinak „pro
 CONF_CSATORNADIJ = "csatornadij_aktiv"
 CONF_NAPELEM = "napelem_mod"  # nincs | brutto | szaldo
 CONF_BETAPLALAS = "betaplalas_entitas"
+CONF_TERMELES = "termeles_entitas"  # 2.7.0: napelem-termelés számlálója (kWh) – önfogyasztás, önellátás
 CONF_ALMERO = "almero"  # víz: locsolási almérő a főmérő mögött
 CONF_ALMERO_KEZDO = "almero_kezdo_allas"
 CONF_ALMERO_BEEPITVE = "almero_beepitve"
