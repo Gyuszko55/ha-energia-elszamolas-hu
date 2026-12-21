@@ -447,7 +447,8 @@
         "tavho": "District heating (heating and hot water)",
         "hulladek": "Waste collection (fixed fee)",
         "kozos": "Condominium common charge (fixed monthly)",
-        "tavkozles": "Internet, TV, phone (monthly subscription)"
+        "tavkozles": "Internet, TV, phone (monthly subscription)",
+        "hitel": "Loan, lease (monthly instalment)"
       }
     },
     "idoszak_mod": {

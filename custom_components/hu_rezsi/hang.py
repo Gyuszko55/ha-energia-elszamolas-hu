@@ -42,9 +42,11 @@ KOZMU_SZAVAK: dict[str, tuple[str, ...]] = {
     "hulladek": ("szemet", "hulladek", "kuka"),
     "tavkozles": ("internet", "tv", "teve", "televizio", "telefon", "mobil"),
     "kozos": ("kozos", "kozos koltseg", "tarsashaz"),
+    "hitel": ("hitel", "lizing", "torleszto", "torlesztoreszlet", "kolcson", "lakashitel", "autohitel"),
 }
 KOZMU_NEV = {"villany": "villany", "gaz": "gáz", "viz": "víz", "tavho": "távhő", "hulladek": "szemétszállítás",
-             "tavkozles": "internet, TV, telefon", "kozos": "közös költség"}
+             "tavkozles": "internet, TV, telefon", "kozos": "közös költség",
+             "hitel": "hitel, lízing"}
 
 
 def _sima(s: str) -> str:

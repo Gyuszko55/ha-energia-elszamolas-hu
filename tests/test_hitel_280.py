@@ -1,0 +1,159 @@
+"""2.8.0 – hitel, lízing: új fióktípus (havi törlesztő, mérő nélkül), a törlesztő-értesítő e-mail felismerése
+(Euroleasing-minta és általános banki minta), besorolás a feladó szerint, egy gombnyomásos fiók az ajánlatból.
+
+Minden adat kitalált (a szerződésszám, az összegek és a nevek)."""
+
+import asyncio
+from datetime import date
+
+import pytest
+
+import tests.conftest  # noqa: F401 – a csomag mappáját a path-ra teszi
+from tests.conftest import DIJSZABASOK
+from tests.test_email_felderites import TELEKOM_SZOVEG, _auto, _otthon, _pf
+from tests.test_email_szamlak import GMAIL_LIST, OSSZES, HamisImap, _szuro, level
+
+from custom_components.hu_rezsi import const
+from custom_components.hu_rezsi import email_szamlak as es
+from motor.dijszabas import DijszabasTar
+from motor.tipusok import Kozmu
+
+MA = date(2026, 12, 21)
+EUROLEASING = """Tisztelt Ügyfelünk!
+
+Ezúton értesítjük, hogy az FV/2025/0001 számú szerződés időszakos lízingdíja a mai napon előírásra került.
+
+Esedékesség: 2027.01.08.
+Fizetendő: 177.424 Ft
+
+Ha fizetési kötelezettségét átutalással teljesíti, kérjük, hogy az 11111111-22222222-33333333 számlaszámra tegye a
+befizető azonosító (1234567890) feltüntetésével.
+
+Üdvözlettel:
+Ügyfélszolgálat
+"""
+BANK = """Kedves Ügyfelünk! Tájékoztatjuk, hogy lakáshitelének következő törlesztőrészlete esedékes.
+Hitelszám: LH-2020-778899
+Esedékes törlesztőrészlet: 123 456,00 Ft
+Terhelés napja: 2027-01-15
+"""
+
+
+def test_tipus_es_dijszabas():
+    assert Kozmu("hitel") is Kozmu.HITEL
+    assert "hitel" in const.FIX_DIJAS and const.EGYSEG["hitel"] == "db"
+    tar = DijszabasTar.mappabol(DIJSZABASOK)
+    d = tar.dijszabasok["hitel/torleszto"]
+    assert d.kozmu == "hitel"
+    assert "hitel" in tar.szolgaltatok["euroleasing"]["kozmu"] and "euroleasing.hu" in tar.szolgaltatok["euroleasing"]["email_feladok"]
+    assert "hitel" in tar.szolgaltatok["egyedi"]["kozmu"] and "hitel" in tar.szolgaltatok["hitelezo"]["kozmu"]
+
+
+def test_euroleasing_ertesito():
+    a = es.ertesito_szamla(EUROLEASING, "2026-12-20")
+    assert a == {"sorszam": "FV/2025/0001/2027-01-08", "osszeg": 177424, "kelte": "2026-12-20", "idoszak_tol": "2027-01-01",
+                 "idoszak_ig": "2027-01-31", "hatarido": "2027-01-08", "kozmu": "hitel", "szerzodes": "FV/2025/0001",
+                 "megjegyzes": "Törlesztő-értesítő e-mailből"}
+    # a bankszámlaszám és a befizetői azonosító nem kerül az adatok közé
+    assert "11111111" not in str(a) and "1234567890" not in str(a)
+    # a levél napja nélkül a kelte az esedékesség
+    assert es.hitel_ertesito(EUROLEASING)["kelte"] == "2027-01-08"
+
+
+def test_banki_ertesito_tizedessel_es_kotojeles_datummal():
+    a = es.hitel_ertesito(BANK, "2026-12-28")
+    assert (a["sorszam"], a["osszeg"], a["hatarido"]) == ("LH-2020-778899/2027-01-15", 123456, "2027-01-15")
+    assert (es.hitel_ertesito(BANK.replace("2027-01-15", "2028-02-15"))["idoszak_ig"]) == "2028-02-29"  # szökőév
+
+
+def test_nem_hitel_ertesito():
+    # hitel-/lízingszó nélkül nem az (pl. egy webáruház „Fizetendő” sora)
+    assert es.hitel_ertesito("Rendelés visszaigazolás. Fizetendő: 12 990 Ft Esedékesség: 2027.01.08.") is None
+    # összeg vagy esedékesség nélkül sem
+    assert es.hitel_ertesito("A lízingszerződése rendben. Fizetendő: 1 000 Ft") is None
+    assert es.hitel_ertesito("Lízingdíj esedékesség: 2027.01.08.") is None
+    # a Telekom-értesítő marad Telekom-számla (nem hitel)
+    assert es.ertesito_szamla(TELEKOM_SZOVEG).get("kozmu") is None
+    # szerződésszám nélkül is van egyedi sorszám (az esedékesség napja)
+    assert es.hitel_ertesito("Lízingdíj előírás. Fizetendő: 5 000 Ft Esedékesség: 2027.02.08.")["sorszam"] == "torleszto/2027-02-08"
+
+
+def test_ertesito_jel_a_kozmu_szerint():
+    adat = es.ertesito_szamla(EUROLEASING, "2026-12-20")
+    jel = es.ertesito_jel(adat, {"euroleasing"})
+    assert (jel.forras, jel.kozmu, jel.osszeg, jel.tipus) == ("euroleasing", "hitel", 177424, "ertesito")
+    # Telekom-értesítő Euroleasing-feladótól / lízing-értesítő Telekom-feladótól: nem párosul
+    assert es.ertesito_jel(es.ertesito_szamla(TELEKOM_SZOVEG), {"euroleasing"}) is None
+    assert es.ertesito_jel(adat, {"telekom"}) is None
+    assert es.ertesito_jel(es.ertesito_szamla(TELEKOM_SZOVEG), {"telekom"}).forras == "telekom"
+
+
+def test_osztalyozas_ajanlat_hitelfiokra():
+    jel = es.ertesito_jel(es.ertesito_szamla(EUROLEASING, "2026-12-20"), {"euroleasing"})
+    fe = es.osztalyoz([jel], [_auto("GAZ", "gaz", "mvm_next")])
+    assert [a["id"] for a in fe.ajanlatok] == ["euroleasing|-"] and fe.ajanlatok[0]["kozmu"] == "hitel"
+    fe = es.osztalyoz([jel], [_auto("L", "hitel", "euroleasing", feladok=("euroleasing.hu",))])
+    assert set(fe.osszekot) == {"L"}
+
+
+def test_atnezes_automatikus_besorolas(tmp_path):
+    l1 = level("Euroleasing <ugyfelszolgalat@euroleasing.hu>", "Fizetési értesítő", "<e1@x>", szoveg=EUROLEASING,
+               datum="Sun, 20 Dec 2026 08:00:00 +0100")
+    imap = HamisImap({OSSZES: {b"1": l1}}, GMAIL_LIST)
+    lizing = _auto("L", "hitel", "euroleasing", mappa=tmp_path / "L", feladok=("euroleasing.hu",))
+    er = es.atnez(_pf(), [], set(), {}, MA, gyar=lambda pf: imap, auto=[lizing],
+                  felado_terkep={"euroleasing.hu": {"euroleasing"}})
+    assert [(x["fiok"], x["adat"]["sorszam"], x["adat"]["osszeg"], x["adat"]["kelte"], x["adat"]["hatarido"]) for x in er.ertesitok] == [
+        ("L", "FV/2025/0001/2027-01-08", 177424, "2026-12-20", "2027-01-08")]
+    # másodszor (ismert sorszám): semmi új
+    er2 = es.atnez(_pf(), [], {"FV/2025/0001/2027-01-08"}, {}, MA, gyar=lambda pf: HamisImap({OSSZES: {b"1": l1}}, GMAIL_LIST),
+                   auto=[lizing], felado_terkep={"euroleasing.hu": {"euroleasing"}})
+    assert er2.ertesitok == []
+
+
+def test_atnezes_banki_ertesito_kezi_szurovel(tmp_path):
+    # bármely bank: „Egyéb bank, hitelező” fiók feladó-szűrővel
+    l1 = level("Bank <ertesito@bank.example>", "Törlesztés", "<b1@x>", szoveg=BANK, datum="Mon, 28 Dec 2026 08:00:00 +0100")
+    imap = HamisImap({OSSZES: {b"1": l1}}, GMAIL_LIST)
+    hitel = _szuro("HITEL", tmp_path / "Szamlak" / "HITEL", feladok="bank.example")
+    er = es.atnez(_pf(), [hitel], set(), {}, MA, gyar=lambda pf: imap)
+    assert [(x["fiok"], x["adat"]["osszeg"], x["adat"]["hatarido"]) for x in er.ertesitok] == [("HITEL", 123456, "2027-01-15")]
+
+
+def test_ajanlatbol_egy_gombnyomasos_hitelfiok(tmp_path, monkeypatch):
+    o = _otthon(tmp_path, monkeypatch)
+    o.koord.tar.szolgaltatok["euroleasing"] = {"nev": "Euroleasing", "email_feladok": ["euroleasing.hu"]}
+    o.koord.tarolo.adat["email_felderites"] = {"kerdesek": [], "mellozott": [], "uzenetek": [], "ajanlatok": [
+        {"id": "euroleasing|-", "pf": "PF1", "kozmu": "hitel", "forras": "euroleasing", "szolgaltatok": ["euroleasing"], "nev": "Euroleasing"}]}
+    r = asyncio.run(o.figyelo.valasz("ajanlat", "euroleasing|-", "letrehoz"))
+    uj = o.hass.config_entries.hozzaadott[-1]
+    assert r["letrehozva"] == uj.subentry_id and uj.title == "Euroleasing"
+    assert dict(uj.data) == {"kozmu": "hitel", "szolgaltato": "euroleasing", "dijszabas": "hitel/torleszto",
+                             "dijszabas_tol": "2000-01-01", "szamlazas_honap": "1", "szamla_mappa": "Szamlak/Euroleasing",
+                             "email_postafiokok": ["PF1"], "email_auto": True}
+    assert o.koord.tarolo.adat["email_felderites"]["ajanlatok"] == []
+
+
+@pytest.mark.parametrize("szo", ["lízing", "hitel", "törlesztő", "kölcsön"])
+def test_hangvezerles_kulcsszo(szo):
+    from custom_components.hu_rezsi import hang
+
+    assert hang.KOZMU_NEV["hitel"] == "hitel, lízing"
+    assert hang._sima(szo) in hang.KOZMU_SZAVAK["hitel"]
+
+
+def test_ket_azonos_torleszto_utan_havi_torleszto(monkeypatch):
+    """Két azonos összegű értesítő (az esedékesség hónapja a teljes időszak) → havi törlesztő, hitel-szövegű értesítéssel."""
+    from tests.test_fix_dij_tanulas import _koord
+
+    def ert(nap, osszeg):
+        a = es.hitel_ertesito(f"Lízingdíj előírás. Fizetendő: {osszeg} Ft Esedékesség: {nap}")
+        return {"kelte": a["kelte"], "idoszak": [a["idoszak_tol"], a["idoszak_ig"]], "osszeg": a["osszeg"], "szamlaertek": a["osszeg"]}
+
+    k, sub, tarolt, uzenet = _koord(monkeypatch, {"1": ert("2026.11.08.", "177.424"), "2": ert("2026.12.08.", "177.424")}, alapdij_ho=0)
+    sub.data = {const.CONF_KOZMU: "hitel", const.CONF_SZAMLAZAS_HONAP: "1"}
+    sub.title = "Euroleasing"
+    assert k._fix_dij_tanul("S", sub, tarolt) is True
+    f = tarolt["feluliras"][-1]
+    assert f["kulcs"] == "dijak.alapdij_ho" and float(f["ertek"]) == 177424.0 and f["ervenyes_tol"] == "2026-11-01"
+    assert "havi törlesztőjét az értesítőkből" in uzenet[0] and "edény" not in uzenet[0]

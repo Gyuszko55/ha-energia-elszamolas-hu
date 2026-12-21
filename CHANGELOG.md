@@ -1,5 +1,22 @@
 # Változások
 
+## Rezsikövető 2.8.0 – 2026-12-21
+
+- **Új fióktípus: Hitel, lízing (havi törlesztő)** (#9). Lakáshitel, autóhitel, lízing, személyi kölcsön: mérő és
+  fogyasztás nélküli, fix havi összegű fiók, mint az internet/TV/telefon vagy a közös költség. Szolgáltató: Euroleasing,
+  Egyéb bank, hitelező, vagy Egyedi. A havi törlesztőt a fiók kártyáján a „Saját díjak” alatt lehet megadni; ha nincs
+  megadva, két azonos összegű értesítő után magától átveszi (értesítéssel). Ha később eltér (kamatforduló,
+  előtörlesztés), a meglévő „Ez az új havidíj / Egyszeri eltérés” gombokkal dönthetsz. A tételek a fiókban
+  előírásként jelennek meg, a folyószámlán követelésként, a befizetés ugyanúgy rögzíthető, mint egy számláé.
+- **Új: törlesztő-értesítő e-mailből.** A hitelezők melléklet nélküli értesítőjéből (pl. Euroleasing: „… számú
+  szerződés időszakos lízingdíja … előírásra került. Esedékesség: … Fizetendő: … Ft”) a fizetendő összeg és az
+  esedékesség (határidő) kerül a fiókba; a tétel azonosítója a szerződésszám és az esedékesség, a kelte a levél napja.
+  A bankszámlaszámot és a befizetői azonosítót nem olvassa ki. Az Euroleasing feladója (`euroleasing.hu`) ismert: az
+  e-mailes felderítés fiókot ajánl, amely egy gombnyomással elkészül. Más banknál „Egyéb bank, hitelező” fiók a
+  feladó-szűrővel (cím vagy domain); a szokásos banki megfogalmazások („Esedékes törlesztőrészlet”, „Terhelés napja”,
+  „Hitelszám”…) is felismerhetők.
+- Hangvezérlés és AI-tájékoztató: a „hitel”, „lízing”, „törlesztő” szavakra a hitel/lízing fiók.
+
 ## Rezsikövető 2.7.0 – 2026-12-17
 
 - **Új: fogyasztói részszámla.** Egy fiók mögötti almérő (fűtés, autótöltő, hőszivattyú, bojler) része a számlából:

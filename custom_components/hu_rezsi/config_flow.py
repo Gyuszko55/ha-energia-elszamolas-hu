@@ -121,9 +121,9 @@ from .const import (
 )
 from .tar import dijszabas_tar
 
-KOZMUVEK = ["villany", "gaz", "viz", "tavho", "hulladek", "kozos", "tavkozles"]
+KOZMUVEK = ["villany", "gaz", "viz", "tavho", "hulladek", "kozos", "tavkozles", "hitel"]
 # Területhez kötött díjszabások (MVM árlap): csak ezeknél a szolgáltatóknál (elosztói területen) érhetők el.
-ALAP_DIJSZABAS = {"villany": "villany/a1", "gaz": "gaz/lakossagi", "viz": "viz/dakov", "hulladek": "hulladek/mohu", "tavho": "tavho/hvsz", "kozos": "kozos/tarsashaz", "tavkozles": "tavkozles/elofizetes"}
+ALAP_DIJSZABAS = {"villany": "villany/a1", "gaz": "gaz/lakossagi", "viz": "viz/dakov", "hulladek": "hulladek/mohu", "tavho": "tavho/hvsz", "kozos": "kozos/tarsashaz", "tavkozles": "tavkozles/elofizetes", "hitel": "hitel/torleszto"}
 TERULETI = {"villany/b_komfort": {"mvm_demasz"}, "villany/b_geo": {"elmu", "elmu_emasz"}}
 # A varázsló összes, díjszabástól/közműtől függő mezője: amit az utolsó bejárás nem kérdezett, az a mentéskor törlődik
 # (pl. A1 → H váltáskor a napelem-beállítás). A Díjnet-mező kivétel: csak akkor látszik, ha van Díjnet-mappa.

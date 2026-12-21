@@ -65,6 +65,7 @@ Minden változás: [CHANGELOG](CHANGELOG.md).
 - **Éves összevetés grafikon:** a kártya grafikon-ikonjára felugró ablak – havi fogyasztás vagy költség az előző év ugyanazon hónapjaival, összesítéssel és táblázattal. Ritka (pl. éves) gázleolvasásnál a havi bontást egy profil-szenzor (pl. a kazán becsült gázfogyasztása) adja.
 - **Automatikus mérő-korrekció:** a szenzor (pl. Shelly) és a valódi óra eltérését a leolvasásokból becsli és kiigazítja; a kézi eltolás-ugrást nem veszi fogyasztásnak.
 - **Automatikus kezdőpont:** üresen hagyott kezdőállásnál a szenzor HA-statisztikájából, ennek hiányában a mostani értékéből indul – mesterséges 0 óraállás nélkül.
+- **Hitel, lízing (2.8.0):** a havi törlesztő mint fix összegű fiók; az Euroleasing és más hitelezők melléklet nélküli törlesztő-értesítőjéből e-mailben (összeg, esedékesség).
 - **Napelem (kísérleti):** bruttó és szaldó elszámolás – valódi napelemes számlákkal még ellenőrizendő.
 
 ## Telepítés feltételei – mit kell előre telepíteni

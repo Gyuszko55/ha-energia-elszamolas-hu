@@ -465,7 +465,7 @@ def ertesito_szamla(szoveg: str, datum: str | None = None) -> dict[str, Any] | N
         if fv_sorszam and fv_osszeg and hatarido:
             sorszam, osszeg, kelte = fv_sorszam, fv_osszeg, kelte or _iso_nap(datum)
     if not (sorszam and osszeg and kelte):
-        return None
+        return hitel_ertesito(szoveg, datum)
     idoszak = re.search(r"Elszámolási időszak\s*[:|]?\s*(\d{4}\.\d{2}\.\d{2})\.?\s*-\s*(\d{4}\.\d{2}\.\d{2})", t, re.I)
     return {
         "sorszam": sorszam,
@@ -474,6 +474,55 @@ def ertesito_szamla(szoveg: str, datum: str | None = None) -> dict[str, Any] | N
         "idoszak_tol": _nap(idoszak.group(1)) if idoszak else None,
         "idoszak_ig": _nap(idoszak.group(2)) if idoszak else None,
         "hatarido": hatarido,
+    }
+
+
+HITEL_SZO = re.compile(r"l[ií]zing|hitel|k[oö]lcs[oö]n|t[oö]rleszt", re.I)
+HITEL_OSSZEG = (r"(?:Fizetend[őo](?: összeg)?|Esedékes (?:összeg|törlesztő(?:részlet)?|lízingdíj|díj)|Törlesztő ?részlet(?: összege)?"
+                r"|Törlesztő összeg|Havi törlesztő|Lízingdíj(?: összege)?|Terhelendő összeg|Terhelés összege)")
+HITEL_NAP = r"(?:Esedékesség(?: napja| dátuma)?|Esedékes(?:ség)? nap|Fizetési határidő|Terhelés (?:napja|dátuma)|Esedékes)"
+HITEL_SZERZODES = (re.compile(r"\b([A-Z0-9][A-Z0-9/\-]{3,})\s+számú\s+(?:szerződés|hitel|kölcsön|lízing)", re.I),
+                   re.compile(r"(?:Szerződés(?:szám| száma)?|Hitelszám|Kölcsönszám|Ügyletszám)\s*:?\s*([A-Z0-9][A-Z0-9/\-]{3,})", re.I))
+
+
+def _ft(s: str) -> int:
+    """„177.424 Ft”, „177 424,00 Ft” → 177424 (a tizedes rész elhagyva)."""
+    s = re.sub(r"[,.]\d{1,2}$", "", s.strip())
+    return int(re.sub(r"[^\d-]", "", s))
+
+
+def hitel_ertesito(szoveg: str, datum: str | None = None) -> dict[str, Any] | None:
+    """2.8.0 – hitel, lízing: a törlesztőrészletről értesítő levél (pl. Euroleasing: „… számú szerződés időszakos
+    lízingdíja … előírásra került. Esedékesség: 2027.01.08. Fizetendő: 177.424 Ft”). Kell: hitel/lízing szó, összeg
+    és esedékesség. A sorszám a szerződésszám és az esedékesség (szerződésszám híján „torleszto/<nap>”); a kelte a
+    levél napja, a határidő az esedékesség, az időszak az esedékesség hónapja. A bankszámlaszámot és a befizetői azonosítót nem olvassa ki. Nem ilyen: None."""
+    t = re.sub(r"\s+", " ", szoveg or "")
+    if not HITEL_SZO.search(t):
+        return None
+    m_o = re.search(HITEL_OSSZEG + r"\s*:?\s*(-?\d{1,3}(?:[  .]\d{3})+(?:,\d{1,2})?|-?\d+(?:,\d{1,2})?)\s*(?:Ft|HUF|forint)", t, re.I)
+    m_n = re.search(HITEL_NAP + r"\s*:?\s*(\d{4})[.\-/] ?(\d{2})[.\-/] ?(\d{2})", t, re.I)
+    if not (m_o and m_n):
+        return None
+    try:
+        nap = date(int(m_n.group(1)), int(m_n.group(2)), int(m_n.group(3)))
+        esedekes = nap.isoformat()
+        osszeg = _ft(m_o.group(1))
+    except ValueError:
+        return None
+    if osszeg <= 0:
+        return None
+    szerz = next((m.group(1).strip("/-") for minta in HITEL_SZERZODES if (m := minta.search(t))), "")
+    return {
+        "sorszam": f"{szerz}/{esedekes}" if szerz else f"torleszto/{esedekes}",
+        "osszeg": osszeg,
+        "kelte": _iso_nap(datum) or esedekes,
+        # az esedékesség hónapja: teljes havi „időszak” – két azonos törlesztő után ebből lesz a havi törlesztő
+        "idoszak_tol": nap.replace(day=1).isoformat(),
+        "idoszak_ig": ((nap.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).isoformat(),
+        "hatarido": esedekes,
+        "kozmu": "hitel",
+        "szerzodes": szerz or None,
+        "megjegyzes": "Törlesztő-értesítő e-mailből",
     }
 
 
@@ -678,18 +727,19 @@ FORRASOK: dict[str, tuple[str, frozenset[str], str]] = {
     "hvsz": ("tavho", frozenset({"hvsz"}), "HVSZ távhőszámla"),
     "telekom": ("tavkozles", frozenset({"telekom"}), "Telekom-számla"),
     "one": ("tavkozles", frozenset({"one"}), "One-számla"),
+    "euroleasing": ("hitel", frozenset({"euroleasing"}), "Euroleasing-értesítő"),
 }
 # A közérthető üzenet alanya: „Az MVM villanyszámlái mostantól e-mailből jönnek a „Villany A1” fiókhoz.”
 FORRAS_ALANY = {
     "mvm_aram": "Az MVM villanyszámlái", "mvm_gaz": "Az MVM gázszámlái", "dakov": "A DAKÖV vízszámlái", "dmrv": "A DMRV vízszámlái",
     "alfoldviz": "Az ALFÖLDVÍZ vízszámlái", "mohu": "A MOHU számlái", "hvsz": "A HVSZ távhőszámlái",
-    "telekom": "A Telekom számlái", "one": "A One számlái",
+    "telekom": "A Telekom számlái", "one": "A One számlái", "euroleasing": "Az Euroleasing törlesztő-értesítői",
 }
 # Az ajánlat-kártya mondata: „Telekom-számlákat találtam, de nincs ilyen fiók.”
 FORRAS_TARGY = {
     "mvm_aram": "MVM villanyszámlákat", "mvm_gaz": "MVM gázszámlákat", "dakov": "DAKÖV vízszámlákat", "dmrv": "DMRV vízszámlákat",
     "alfoldviz": "ALFÖLDVÍZ vízszámlákat", "mohu": "MOHU-számlákat", "hvsz": "HVSZ távhőszámlákat",
-    "telekom": "Telekom-számlákat", "one": "One-számlákat",
+    "telekom": "Telekom-számlákat", "one": "One-számlákat", "euroleasing": "Euroleasing törlesztő-értesítőket",
 }
 MERO_NELKULI_DIJSZABASOK = {"gaz/mero_nelkuli"}  # a const.FIX_DIJSZABASOK mása (ez a modul HA nélkül is fut)
 ARSZABASOK = {"villany/a1": "A1", "villany/h": "H", "villany/b": "B"}  # a fiók díjszabása → a számla árszabása
@@ -777,9 +827,15 @@ def szamla_jel(sz: Any) -> SzamlaJel | None:
     )
 
 
+ERTESITO_FORRASOK = ("telekom", "one", "euroleasing")  # melléklet nélküli értesítőt küldő szolgáltatók
+
+
 def ertesito_jel(adat: dict[str, Any], felado_szolg: set[str] | frozenset[str]) -> SzamlaJel | None:
-    """Melléklet nélküli számlaértesítő (Telekom): a feladó domainje adja a szolgáltatót."""
-    forras = next((f for f, (_, szolg, _) in FORRASOK.items() if f in ("telekom", "one") and szolg & set(felado_szolg)), None)
+    """Melléklet nélküli számlaértesítő (Telekom; 2.8.0: hitel/lízing törlesztő-értesítő): a feladó domainje adja a
+    szolgáltatót, az értesítő fajtája (adat „kozmu”) a közművet."""
+    kozmu_v = adat.get("kozmu") or "tavkozles"
+    forras = next((f for f, (k, szolg, _) in FORRASOK.items()
+                   if f in ERTESITO_FORRASOK and k == kozmu_v and szolg & set(felado_szolg)), None)
     if not forras:
         return None
     kozmu, szolg, _ = FORRASOK[forras]

@@ -103,8 +103,9 @@ const info = (html) =>
   `<button type="button" class="info" aria-label="Magyarázat" data-info="${esc(html)}"><ha-icon icon="mdi:information-outline"></ha-icon></button>`;
 const elojelFt = (x) => (x === null || x === undefined ? "–" : `<span class="${x < 0 ? "minusz" : x > 0 ? "plusz" : ""}">${x < 0 ? "−" : x > 0 ? "+" : ""}${ft(Math.abs(x))}</span>`);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const IKON = { villany: "mdi:flash", gaz: "mdi:fire", viz: "mdi:water", tavho: "mdi:radiator", hulladek: "mdi:trash-can-outline", kozos: "mdi:office-building-outline", tavkozles: "mdi:router-wireless" };
-const KOZMU = { villany: "Villany", gaz: "Gáz", viz: "Víz", tavho: "Távhő", hulladek: "Hulladékszállítás", kozos: "Közös költség", tavkozles: "Internet, TV, telefon" };
+const IKON = { villany: "mdi:flash", gaz: "mdi:fire", viz: "mdi:water", tavho: "mdi:radiator", hulladek: "mdi:trash-can-outline", kozos: "mdi:office-building-outline", tavkozles: "mdi:router-wireless", hitel: "mdi:bank-outline" };
+const ELOIRAS = new Set(["kozos", "hitel"]); // 2.8.0: számla helyett előírás (közös költség, hitel/lízing törlesztő)
+const KOZMU = { villany: "Villany", gaz: "Gáz", viz: "Víz", tavho: "Távhő", hulladek: "Hulladékszállítás", kozos: "Közös költség", tavkozles: "Internet, TV, telefon", hitel: "Hitel, lízing" };
 const TOBBHAVI = { 2: "Kéthavi", 3: "Negyedéves", 4: "Négyhavi", 6: "Félévi", 12: "Éves" };
 const CSAT = { vetelezes: "", h_teli: "H téli", h_nyari: "H nyári", zona_csucs: "A2 csúcs", zona_volgy: "A2 völgy", almero: "almérő", betaplalas: "betáplálás" };
 const ELSZ_MOD = { diktalas: "diktálás", atalany: "átalány", tavleolvasas: "távleolvasás" };
@@ -864,7 +865,7 @@ class HuRezsiPanel extends HTMLElement {
     c.meres = fix ? { s: "na", t: "nincs mérő", r: "Fix díj: a számla összege nem a fogyasztástól függ." }
       : f.szenzor ? { s: "ok", t: "szenzor", r: "Saját szenzor méri folyamatosan; a számla és a leolvasások igazítják (korrekciós szorzó)." }
       : { s: "becs", t: "leolvasás", r: "Nincs szenzor: a fogyasztás a rögzített leolvasások közti napi átlagból becsülve. Diktálás vagy a következő számla pontosítja." };
-    c.mod = fix ? { s: "ok", t: f.kozmu === "kozos" ? "előírás" : "fix díj", r: "Az összeg időszakonként azonos (a díjszabás vagy az előírás szerint)." }
+    c.mod = fix ? { s: "ok", t: f.kozmu === "kozos" ? "előírás" : f.kozmu === "hitel" ? "törlesztő" : "fix díj", r: "Az összeg időszakonként azonos (a díjszabás vagy az előírás szerint)." }
       : mod === "diktalas" ? { s: "ok", t: "diktálás szerint", r: "Minden számla a diktált (leolvasott) állás szerint számol el: a két diktálás közti fogyasztás díja." }
       : resz && f.diktalas_szerint ? { s: "ok", t: "diktálás szerint", sub: "átalány helyett", r: "Átalányos szerződés, de a következő számla a diktált (ill. a közös számlázási időszak szerinti) mért fogyasztás díja." }
       : resz ? { s: "ata", t: "átalány", r: "A szolgáltató az átalányt számlázza; a tényleges fogyasztás különbsége az éves elszámoláskor rendeződik." }
@@ -1333,7 +1334,7 @@ class HuRezsiPanel extends HTMLElement {
     const uz = (e.uzenetek || []);
     const uzenetek = uz.length ? `<div class="emailuzenet" role="status"><ha-icon icon="mdi:email-check-outline"></ha-icon><div>${uz.map((u) => `<div>${esc(u.szoveg)}</div>`).join("")}</div>${this._admin
       ? `<button type="button" data-emailvalasz="${esc(h.entry_id)}|uzenet||">Rendben</button>` : ""}</div>` : "";
-    const KOZMU_T = { villany: "villanyszámla", gaz: "gázszámla", viz: "vízszámla", tavho: "távhőszámla", hulladek: "hulladékszámla", tavkozles: "számla" };
+    const KOZMU_T = { villany: "villanyszámla", gaz: "gázszámla", viz: "vízszámla", tavho: "távhőszámla", hulladek: "hulladékszámla", tavkozles: "számla", hitel: "törlesztő-értesítő" };
     const pelda = (k) => [k.mero ? `mérő: ${esc(k.mero)}` : k.pont ? `mérési pont: ${esc(k.pont)}` : null, k.kelte ? nap(k.kelte) : null, k.osszeg != null ? ft(k.osszeg) : null,
       k.db > 1 ? `${k.db} számla` : null].filter(Boolean).join(" · ");
     const kerdesek = this._admin ? (e.kerdesek || []).map((k) => `<div class="emailkartya" role="group" aria-label="Kérdés">
@@ -1343,7 +1344,7 @@ class HuRezsiPanel extends HTMLElement {
           <button type="button" data-emailvalasz="${esc(h.entry_id)}|kerdes|${esc(k.id)}|egyik_sem">Egyik sem</button></div></div>`).join("") : "";
     const ajanlatok = this._admin ? (e.ajanlatok || []).map((a) => `<div class="emailkartya" role="group" aria-label="Ajánlat">
         <div class="ekcim"><ha-icon icon="mdi:file-plus-outline"></ha-icon><b>${esc(a.targy || a.nev)} találtam, de nincs ilyen fiók.</b></div>
-        <div class="kicsi">${pelda(a) || esc(KOZMU_T[a.kozmu] || "")}${a.kozmu !== "tavkozles" ? " – a fiók-varázsló előtöltve nyílik (a mérő adatait ott kell megadni)." : " – a fiók egy gombnyomással elkészül, a számlák ide jönnek."}</div>
+        <div class="kicsi">${pelda(a) || esc(KOZMU_T[a.kozmu] || "")}${!["tavkozles", "hitel"].includes(a.kozmu) ? " – a fiók-varázsló előtöltve nyílik (a mérő adatait ott kell megadni)." : " – a fiók egy gombnyomással elkészül, a számlák ide jönnek."}</div>
         <div class="gombok ekgombok"><button type="button" class="fo" data-emailvalasz="${esc(h.entry_id)}|ajanlat|${esc(a.id)}|letrehoz">Fiók létrehozása</button>
           <button type="button" data-emailvalasz="${esc(h.entry_id)}|ajanlat|${esc(a.id)}|nem_kell">Nem kell</button></div></div>`).join("") : "";
     return `<div class="emailblokk"><div class="emailfej"><ha-icon icon="mdi:email-search-outline"></ha-icon><span>Számlák e-mailből</span>${gomb}</div>
@@ -1459,7 +1460,7 @@ class HuRezsiPanel extends HTMLElement {
   _esedekesLista(h) {
     const sorok = h.fiokok.filter((f) => (f.esedekes && f.esedekes.e_havi_osszesen > 0) || f.uton_szamlak?.length).map((f) => {
       const e = f.esedekes || { e_havi_szamlak: [], e_havi_varhato: 0 };
-      const kiallitott = e.e_havi_szamlak.map((x) => `${nap(x.kelte)}: ${ft(x.osszeg)} (${f.kozmu === "kozos" ? "előírás" : "kiállítva"})`);
+      const kiallitott = e.e_havi_szamlak.map((x) => `${nap(x.kelte)}: ${ft(x.osszeg)} (${ELOIRAS.has(f.kozmu) ? "előírás" : "kiállítva"})`);
       const varhato = e.e_havi_varhato > 0 ? [`<span class="esedekesmajd">${nap(e.kovetkezo_datum)} körül kb. ${ft(e.e_havi_varhato)}${e.elmaradt ? " – késik" : ""}</span>`] : [];
       const uton = (f.uton_szamlak || []).map((x) => `<span class="esedekesmajd">${nap(x.kezdet || x.tol)} – ${nap(x.ig)}: ${x.levonva && !x.osszeg ? "nincs fizetendő (túlfizetésből)" : `kb. ${ft(x.osszeg)}`} (még nem érkezett)</span>`);
       return `<li><b>${esc(f.nev)}</b>: ${[...kiallitott, ...varhato, ...uton].join(", ")}</li>`;
@@ -1521,7 +1522,7 @@ class HuRezsiPanel extends HTMLElement {
     const inaktiv = sz && !sz.esedekes_most ? " inaktiv" : "";
     const szIdo = sz ? `${nap(sz.tol)} – ${nap(elozoNap(sz.ig))}` : "";
     // Utólagos számlázás: a számla hónapjában a megelőző (lezárt) időszak számlája esedékes.
-    const szamlaSzoveg = sz ? (sz.kiallitott ? `${f.kozmu === "kozos" ? "előírva" : "kiállítva"} ${nap(sz.szamla_datum)}` : `várható ${nap(sz.szamla_datum)} körül`) : "";
+    const szamlaSzoveg = sz ? (sz.kiallitott ? `${ELOIRAS.has(f.kozmu) ? "előírva" : "kiállítva"} ${nap(sz.szamla_datum)}` : `várható ${nap(sz.szamla_datum)} körül`) : "";
     if (["aktualis", "reszleges"].includes(f.kezdes?.mod))
       blokkok.push(`<div class="nemesedekes">A költségkövetés kezdete: ${nap(f.kezdes.datum)} (a szenzor akkori értéke). Korábbi mérőállással – a fiók beállításaiban a kezdőnap és az óraállás – az időszak visszamenőleg is kiszámítható.</div>`);
     const viz = f.kozmu === "viz";
@@ -1826,7 +1827,7 @@ class HuRezsiPanel extends HTMLElement {
     if (f.szamla_stat) {
       const s = f.szamla_stat;
       blokkok.push(`
-        <div class="sor"><div><div class="cimke">${f.kozmu === "kozos" ? "Előírások" : "Számlák"}</div>
+        <div class="sor"><div><div class="cimke">${ELOIRAS.has(f.kozmu) ? "Előírások" : "Számlák"}</div>
           <div class="kicsi">utolsó 12 hónap ${ft(s.eves_osszeg)} (${s.eves_db} db) · ${f.esedekes?.szunetel
             ? `<span class="esedekesmajd">következő számla nem várható (a számlázás szünetel)</span>`
             : f.esedekes?.elmaradt
@@ -1849,7 +1850,7 @@ class HuRezsiPanel extends HTMLElement {
         ${blokkok.join("")}
         <div class="gombok">
           <button data-reszlet="${f.sid}">${nyitva ? "Kevesebb" : "Részletek"}</button>
-          ${f.device_id && this._admin ? `<button data-szamla="${f.sid}">${f.kozmu === "kozos" ? "Új előírás" : "Új számla"}</button>` : ""}
+          ${f.device_id && this._admin ? `<button data-szamla="${f.sid}">${ELOIRAS.has(f.kozmu) ? "Új előírás" : "Új számla"}</button>` : ""}
           ${this._admin && !f.megszunt && ((f.fix_dij && !f.gaz_atalany) || f.kozmu === "viz") ? `<button data-sajatdij="${f.sid}" title="A saját (település, edényméret szerinti) díjaid">Saját díjak</button>` : ""}
           ${!f.fix_dij && f.device_id && !f.megszunt ? `<button class="fo" data-leolvas="${f.sid}">Mérőállás</button>` : ""}
         </div>
@@ -5692,7 +5693,7 @@ const STILUS = `
   .mxfiok ha-icon { --mdc-icon-size: 18px; color: var(--km-szin, var(--primary-color)); flex: none; }
   .mxn { font-weight: 700; }
   .km-villany { --km-szin: #f0a020; } .km-gaz { --km-szin: #4a8fe0; } .km-viz { --km-szin: #27a5c4; } .km-hulladek { --km-szin: #7b9a52; }
-  .km-tavho { --km-szin: #d0603a; } .km-kozos { --km-szin: #8a6fb0; } .km-tavkozles { --km-szin: #d04a8a; }
+  .km-tavho { --km-szin: #d0603a; } .km-kozos { --km-szin: #8a6fb0; } .km-tavkozles { --km-szin: #d04a8a; } .km-hitel { --km-szin: #5a7d9a; }
   .mxcella { background: color-mix(in srgb, var(--mx-s) 13%, var(--card-background-color)); border: 1px solid transparent; border-radius: 6px; padding: 6px 8px;
     vertical-align: top; cursor: pointer; min-width: 100px; }
   .mxcella:hover, .mxcella:focus-visible { border-color: var(--mx-s); outline: none; }
@@ -5967,7 +5968,7 @@ const STILUS = `
   .kimut thead th span { display: block; }
   .kimut thead th small { display: block; font-weight: 400; color: var(--secondary-text-color); font-size: 11px; }
   .kimut thead th { border-bottom: 2px solid var(--km-szin, var(--divider-color)); }
-  .kimut .km-villany { --km-szin: #f0a020; } .kimut .km-gaz { --km-szin: #4a8fe0; } .kimut .km-viz { --km-szin: #27a5c4; } .kimut .km-hulladek { --km-szin: #7b9a52; } .kimut .km-tavho { --km-szin: #d0603a; } .kimut .km-kozos { --km-szin: #8a6fb0; } .kimut .km-tavkozles { --km-szin: #d04a8a; }
+  .kimut .km-villany { --km-szin: #f0a020; } .kimut .km-gaz { --km-szin: #4a8fe0; } .kimut .km-viz { --km-szin: #27a5c4; } .kimut .km-hulladek { --km-szin: #7b9a52; } .kimut .km-tavho { --km-szin: #d0603a; } .kimut .km-kozos { --km-szin: #8a6fb0; } .kimut .km-tavkozles { --km-szin: #d04a8a; } .kimut .km-hitel { --km-szin: #5a7d9a; }
   .kimut th:first-child, .kimut td:first-child { position: sticky; left: 0; background: var(--card-background-color); text-align: left; z-index: 1; }
   .kimut tbody th { font-weight: 400; text-align: left; }
   .kimut tbody tr:nth-child(even) td, .kimut tbody tr:nth-child(even) th { background: color-mix(in srgb, var(--primary-text-color) 3%, var(--card-background-color)); }

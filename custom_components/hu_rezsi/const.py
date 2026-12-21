@@ -82,8 +82,8 @@ CONF_A2_VOLGY = "a2_volgy_forras"  # A2 völgyidőszaki regiszter (1.8.2) szenzo
 CONF_ELSZAMOLAS_MOD = "elszamolas_mod"  # villany: diktalas | atalany | tavleolvasas
 CONF_SZAMLA_MEROK = "szamla_merok"  # vesszővel elválasztott gyári számok; üres: a mappa minden számlája
 
-EGYSEG = {"villany": "kWh", "gaz": "m³", "viz": "m³", "hulladek": "db", "tavho": "m³", "kozos": "db", "tavkozles": "db"}  # a mért (óra) egység
-FIX_DIJAS = {"hulladek", "kozos", "tavkozles"}  # mérő nélküli közművek: csak alapdíj és számlák
+EGYSEG = {"villany": "kWh", "gaz": "m³", "viz": "m³", "hulladek": "db", "tavho": "m³", "kozos": "db", "tavkozles": "db", "hitel": "db"}  # a mért (óra) egység
+FIX_DIJAS = {"hulladek", "kozos", "tavkozles", "hitel"}  # mérő nélküli fiókok: csak havi díj (törlesztő) és számlák
 FIX_DIJSZABASOK = {"gaz/mero_nelkuli"}  # mérő nélküli díjszabás mérős közműnél (gáz átalány: csak gáztűzhely)
 CONF_SZOBASZAM = "szobaszam"  # gáz mérő nélkül: szobaszám (1–4, félszobával)
 CONF_TUZHELY = "tuzhely"  # gáz mérő nélkül: a gáztűzhely fajtája

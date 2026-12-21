@@ -1,0 +1,22 @@
+azonosito: hitel/torleszto
+nev: "Hitel, lízing – havi törlesztő (fix összeg)"
+kozmu: hitel
+egyseg: db
+# Lakáshitel, autóhitel, lízing, személyi kölcsön: a havi törlesztőrészlet (lízingdíj) – a szerződésből vagy az első
+# értesítőből (hu_rezsi.feluliras: dijak.alapdij_ho, Ft; ÁFA nélkül, a törlesztő nem ÁFA-köteles). Az e-mailes
+# törlesztő-értesítő (pl. Euroleasing) összege előírásként kerül a fiókba; ha eltér a beállítottól (kamatváltozás),
+# a panel megkérdezi, hogy az új összeg legyen-e a havi törlesztő.
+verziok:
+  - ervenyes_tol: 2000-01-01
+    forras: "Sablon – a havi törlesztő a szerződésből / az értesítőből"
+    ellenorzes:
+      allapot: sablon
+      datum: 2026-12-21
+      mivel: "sablon – az összeget a felhasználó adja meg"
+    szabalyok:
+      keret: {tipus: nincs}
+      alapdij:
+        mod: honaponkent
+    dijak:
+      alap:                    # Ft (felülírással add meg)
+        alapdij_ho: 0

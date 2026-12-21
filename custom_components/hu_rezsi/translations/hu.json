@@ -447,7 +447,8 @@
         "tavho": "Távhő (fűtés és melegvíz)",
         "hulladek": "Hulladékszállítás (fix díj)",
         "kozos": "Társasházi közös költség (fix havi díj)",
-        "tavkozles": "Internet, TV, telefon (havi előfizetés)"
+        "tavkozles": "Internet, TV, telefon (havi előfizetés)",
+        "hitel": "Hitel, lízing (havi törlesztő)"
       }
     },
     "idoszak_mod": {

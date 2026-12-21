@@ -44,13 +44,14 @@ def _d(x: Any) -> date:
 
 
 # Ezek a számlák soha nem hordoznak mérőszámot: a „számla-mérők” szűrő nem zárhatja ki őket.
-MERO_NELKULI_FORRAS = {"hvsz", "mohu", "telekom", "one"}
+MERO_NELKULI_FORRAS = {"hvsz", "mohu", "telekom", "one", "euroleasing"}
 
 
 # 2.4.13: a beolvasó forrása → a közmű. A felismert, más közművű számla (pl. MVM villanyszámla a gázfiók mappájában)
 # nem a fiók számlája. A „közös költség” fiók bármit gyűjthet: ott nincs ilyen kizárás.
 FORRAS_KOZMU = {"mvm_aram": "villany", "mvm_gaz": "gaz", "dakov": "viz", "dmrv": "viz", "alfoldviz": "viz",
-                "mohu": "hulladek", "hvsz": "tavho", "telekom": "tavkozles", "one": "tavkozles"}
+                "mohu": "hulladek", "hvsz": "tavho", "telekom": "tavkozles", "one": "tavkozles",
+                "euroleasing": "hitel"}
 
 
 def mas_kozmu(szamla: Any, kozmu: str | None) -> bool:

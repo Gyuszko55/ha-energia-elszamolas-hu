@@ -55,6 +55,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 UTOLSO_TALALATOK = 10
+EGY_GOMBOS = {"tavkozles": "tavkozles/elofizetes", "hitel": "hitel/torleszto"}  # ajánlatból egy gombnyomással kész fiók
 UZENET_NAP = 14  # a panel ennyi napig mutatja a felderítés üzeneteit (vagy amíg „Rendben”-t nem nyomnak)
 INTEGRACIO_OLDAL = "/config/integrations/integration/hu_rezsi"
 
@@ -613,12 +614,12 @@ class EmailFigyelo:
                 raise ValueError("Ismeretlen válasz.")
             lehet = list(a.get("szolgaltatok") or [])
             szolg = lehet[0] if len(lehet) == 1 else None  # MVM villany: az elosztói terület a varázslóban választható
-            if a.get("kozmu") == "tavkozles" and szolg:
-                # Internet/TV/telefon: fix díjas, mérő nélküli fiók – a varázsló is csak ennyit kér.
+            if a.get("kozmu") in EGY_GOMBOS and szolg:
+                # Internet/TV/telefon, hitel/lízing: fix díjas, mérő nélküli fiók – a varázsló is csak ennyit kér.
                 tar = self.koord.tar
                 nev = (tar.szolgaltatok.get(szolg) or {}).get("nev", szolg)
                 fiok = ConfigSubentry(data=MappingProxyType({
-                    CONF_KOZMU: "tavkozles", CONF_SZOLGALTATO: szolg, "dijszabas": "tavkozles/elofizetes", "dijszabas_tol": "2000-01-01",
+                    CONF_KOZMU: a["kozmu"], CONF_SZOLGALTATO: szolg, "dijszabas": EGY_GOMBOS[a["kozmu"]], "dijszabas_tol": "2000-01-01",
                     "szamlazas_honap": "1", CONF_SZAMLA_MAPPA: alap_mappa(self.hass, nev), CONF_EMAIL_POSTAFIOKOK: [a["pf"]], CONF_EMAIL_AUTO: True,
                 }), subentry_type=FIOK, title=nev, unique_id=None)
                 h["ajanlatok"] = [x for x in h["ajanlatok"] if x is not a]
@@ -664,7 +665,7 @@ class EmailFigyelo:
                     continue
                 adat = {
                     "kelte": date.fromisoformat(a["kelte"]), "osszeg": a["osszeg"], "tipus": "egyeb", "sorszam": a["sorszam"],
-                    "megjegyzes": "Számlaértesítő e-mailből",
+                    "megjegyzes": a.get("megjegyzes") or "Számlaértesítő e-mailből",
                     **({"idoszak_tol": date.fromisoformat(a["idoszak_tol"]), "idoszak_ig": date.fromisoformat(a["idoszak_ig"])}
                        if a.get("idoszak_tol") and a.get("idoszak_ig") else {}),
                     **({"hatarido": date.fromisoformat(a["hatarido"])} if a.get("hatarido") else {}),

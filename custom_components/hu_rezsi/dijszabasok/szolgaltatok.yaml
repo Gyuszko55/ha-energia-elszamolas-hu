@@ -23,4 +23,7 @@ telekom: {nev: "Magyar Telekom", kozmu: [tavkozles], email_feladok: [telekom.hu]
 one: {nev: "One (Vodafone)", kozmu: [tavkozles]}
 digi: {nev: "DIGI", kozmu: [tavkozles]}
 yettel: {nev: "Yettel", kozmu: [tavkozles]}
-egyedi: {nev: "Egyedi (kézi díjak)", kozmu: [villany, gaz, viz, hulladek, tavho, kozos, tavkozles]}
+# 2.8.0: hitel, lízing – a törlesztőről értesítő e-mailt küldő hitelezők (a többi bank: „Egyéb hitelező”, feladó-szűrővel)
+euroleasing: {nev: "Euroleasing", kozmu: [hitel], email_feladok: [euroleasing.hu]}
+hitelezo: {nev: "Egyéb bank, hitelező", kozmu: [hitel]}
+egyedi: {nev: "Egyedi (kézi díjak)", kozmu: [villany, gaz, viz, hulladek, tavho, kozos, tavkozles, hitel]}

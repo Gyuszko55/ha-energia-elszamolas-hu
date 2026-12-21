@@ -1038,6 +1038,10 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                     valtozott |= await self._szamlak_feldolgozasa(sid, sub, tarolt)
                 except Exception as err:  # noqa: BLE001 – a számlamappa hibája ne állítsa meg a számolást
                     _LOGGER.warning("%s: számlamappa hiba: %s", sub.title, err)
+            elif sub.data.get(CONF_KOZMU) == "hitel":
+                # 2.8.0: a hitel/lízing fiók számlamappa nélkül is él (e-mailes értesítők, kézi előírások) – a havi
+                # törlesztőt ilyenkor is a rögzített értesítőkből tanulja.
+                valtozott |= self._fix_dij_tanul(sid, sub, tarolt)
             try:
                 self._halaszt = True  # a túlfizetés beszámítása a kör végén (_beszamitasok)
                 try:
@@ -2150,6 +2154,16 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         tol, havi = self._havidij_szamlabol(sid, sub, tarolt, x1)
         brutto = (havi * (1 + afa / 100)).quantize(Decimal("1"))
         tarolt["fix_dij_tanulva"] = {"sorszam": k1, "havi": str(havi), "tol": tol.isoformat()}
+        if sub.data.get(CONF_KOZMU) == "hitel":  # 2.8.0
+            persistent_notification.async_create(
+                self.hass,
+                f"A(z) {sub.title} havi törlesztőjét az értesítőkből vettem át: kb. {int(brutto)} Ft/hó ({tol.isoformat()}-tól). "
+                "Ha változik (kamatforduló, előtörlesztés), a következő eltérő értesítőnél a panel megkérdezi, hogy az új "
+                "összeg legyen-e a havi törlesztő; kézzel a fiók kártyáján a „Saját díjak” alatt módosíthatod.",
+                title=f"Rezsikövető – {sub.title}: havi törlesztő", notification_id=f"{DOMAIN}_fixdij_{sid}",
+            )
+            _LOGGER.info("%s: havi törlesztő az értesítőkből: %s Ft/hó %s-tól", sub.title, havi, tol)
+            return True
         persistent_notification.async_create(
             self.hass,
             f"A(z) {sub.title} díját a számláidból vettem át: {int(v2)} Ft / {honap} hónap = kb. {int(brutto)} Ft/hó "
