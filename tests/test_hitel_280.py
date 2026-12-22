@@ -157,3 +157,18 @@ def test_ket_azonos_torleszto_utan_havi_torleszto(monkeypatch):
     f = tarolt["feluliras"][-1]
     assert f["kulcs"] == "dijak.alapdij_ho" and float(f["ertek"]) == 177424.0 and f["ervenyes_tol"] == "2026-11-01"
     assert "havi törlesztőjét az értesítőkből" in uzenet[0] and "edény" not in uzenet[0]
+
+
+def test_ket_azonos_napon_kelt_kezi_eloiras(monkeypatch):
+    """2.8.1 (#9): két kézi előírás ugyanazon a napon, eltérő összeggel (két autó egy hitelfiókban) – a várható díj
+    számítása eddig TypeError-t dobott (a rendezés a számla-szótárakat hasonlította össze)."""
+    from tests.test_fix_dij_tanulas import _koord
+    from custom_components.hu_rezsi.szolgaltatasok import kezi_szamla_rogzitese
+
+    k, sub, tarolt, _ = _koord(monkeypatch, {}, alapdij_ho=0)
+    sub.data = {const.CONF_KOZMU: "hitel", const.CONF_SZAMLAZAS_HONAP: "1"}
+    for osszeg in (177424, 98500):
+        kezi_szamla_rogzitese(tarolt, {"kelte": date(2026, 12, 22), "osszeg": osszeg, "tipus": "egyeb"})
+    assert len(tarolt["szamlak"]) == 2
+    k._fix_szamla_dij(k.motor_fiok("S"), sub, tarolt)  # nem dob hibát
+    assert k._fix_dij_tanul("S", sub, tarolt) is False  # eltérő összeg: nincs egyértelmű havi törlesztő

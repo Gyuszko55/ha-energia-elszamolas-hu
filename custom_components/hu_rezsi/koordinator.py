@@ -2178,10 +2178,12 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         """Fix díjas fiók egy számlájának várható összege a legutóbbi számla napján érvényes díjjal: havi díj (bruttó, ÁFA-val)
         × a számlázott hónapok – a díjváltozás / egyszeri tétel jelzéséhez. Idényes díjnál nincs (a negyedévek eltérnek)."""
         kihagy = _ervenytelenek(tarolt.get("szamlak") or {})
-        szamlak = sorted((x["kelte"], x) for k, x in (tarolt.get("szamlak") or {}).items() if x.get("kelte") and k not in kihagy)
+        # 2.8.1: kelte, aztán sorszám szerint – azonos napon kelt két számlánál (pl. két kézi előírás egy hitelfiókban) a
+        # rendezés eddig magukat a számla-szótárakat hasonlította össze (TypeError a fiók kártyáján)
+        szamlak = sorted((x["kelte"], k, x) for k, x in (tarolt.get("szamlak") or {}).items() if x.get("kelte") and k not in kihagy)
         if not szamlak or not sub.data.get(CONF_SZAMLAZAS_HONAP) or sub.data.get(CONF_KOZMU) not in FIX_DIJAS:
             return None  # a mérő nélküli gázátalány díja nem havi alapdíj
-        x = szamlak[-1][1]
+        x = szamlak[-1][2]
         nap = date.fromisoformat((x.get("idoszak") or [x["kelte"]])[0])
         e = self.tar.felold(_hozzarendeles(fiok, nap), nap, fiok.szolgaltato, fiok.feluliras)
         if (e.szabalyok.get("alapdij") or {}).get("honapok") or not e.dijak.get("alapdij_ho"):

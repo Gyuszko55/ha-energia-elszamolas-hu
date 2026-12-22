@@ -1,5 +1,12 @@
 # Változások
 
+## Rezsikövető 2.8.1 – 2026-12-22
+
+- **Javítás** (#9): ha egy fix díjas fiókban (hitel, lízing, közös költség, hulladék, internet) két számla vagy
+  előírás ugyanazon a napon kelt – például két kézi előírás egy hitelfiókban két autó törlesztőjével –, a fiók kártyáján
+  „TypeError: '<' not supported between instances of 'dict' and 'dict'” hiba jelent meg. A számlák mostantól kelte,
+  azon belül sorszám szerint rendeződnek.
+
 ## Rezsikövető 2.8.0 – 2026-12-21
 
 - **Új fióktípus: Hitel, lízing (havi törlesztő)** (#9). Lakáshitel, autóhitel, lízing, személyi kölcsön: mérő és
