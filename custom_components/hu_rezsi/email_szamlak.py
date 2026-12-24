@@ -31,9 +31,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 try:
-    from . import szamlak
+    from . import szamlak, outlook_oauth
 except ImportError:  # a tesztek a csomag mappáját közvetlenül a path-ra teszik
     import szamlak  # type: ignore[no-redef]
+    import outlook_oauth  # type: ignore[no-redef]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,8 +88,7 @@ HITELESITES_SZOVEGEK = {
              "https://login.yahoo.com/account/security → Alkalmazásjelszó létrehozása.",
     "icloud": "Az iCloud nem engedte be: ide alkalmazásspecifikus jelszó kell. Készíts egyet: https://account.apple.com → "
               "Bejelentkezés és biztonság → Alkalmazásspecifikus jelszavak.",
-    "outlook": "A Microsoft (Outlook, Hotmail) jelszóval már nem enged be levelezőprogramot. Állíts be továbbítást a "
-               "számlalevelekről egy Gmail- vagy Freemail-címre, és azt add meg itt.",
+    "outlook": "Outlook: a Microsoft-bejelentkezés szükséges. Konfiguráld újra az e-mail fiókot OAuth2-vel, vagy állíts be továbbítást.",
     "freemail": "A Freemail nem engedte be: ellenőrizd az e-mail címet és a jelszót, és hogy a Freemail beállításaiban "
                 "engedélyezve van-e a levelezőprogramos (IMAP) hozzáférés.",
     "citromail": "A Citromail nem engedte be: ellenőrizd az e-mail címet és a jelszót, és hogy a Citromail beállításaiban "
@@ -129,7 +129,7 @@ def gmail(szerver: str) -> bool:
 # szerverprogram) – a Citromail és a Freemail alkalmazásjelszó-igénye NINCS hivatalos súgóból ellenőrizve (a szokásos
 # jelszóval próbálja; ha nem enged be, a levelező beállításaiban az IMAP-hozzáférést kell engedélyezni).
 # Microsoft (Outlook.com, Hotmail, Live): az outlook.office365.com jelszavas bejelentkezést már nem fogad
-# (LOGINDISABLED, csak OAuth2) – ezért „nem_tamogatott”: a felület elmondja, hogy továbbítással oldható meg.
+# (LOGINDISABLED, csak OAuth2) – a jelszavas út továbbra sem támogatott; a natív fiók-varázsló OAuth2-t használ.
 LEVELEZOK: dict[str, dict[str, Any]] = {
     "gmail": {"nev": "Gmail", "domainek": ("gmail.com", "googlemail.com"), "szerver": "imap.gmail.com",
               "alkalmazasjelszo": True, "szokoz": True, "link": "https://myaccount.google.com/apppasswords"},
@@ -138,7 +138,7 @@ LEVELEZOK: dict[str, dict[str, Any]] = {
     "citromail": {"nev": "Citromail", "domainek": ("citromail.hu",), "szerver": "imap.citromail.hu",
                   "alkalmazasjelszo": False, "szokoz": False, "link": "https://citromail.hu"},
     "outlook": {"nev": "Outlook / Hotmail", "domainek": ("outlook.com", "hotmail.com", "live.com", "msn.com", "outlook.hu", "hotmail.hu"),
-                "szerver": "outlook.office365.com", "alkalmazasjelszo": True, "szokoz": True, "nem_tamogatott": True,
+                "szerver": "outlook.office365.com", "alkalmazasjelszo": False, "szokoz": True, "nem_tamogatott": True, "oauth2": True,
                 "link": "https://account.live.com/proofs/AppPassword"},
     "yahoo": {"nev": "Yahoo Mail", "domainek": ("yahoo.com", "ymail.com"), "szerver": "imap.mail.yahoo.com",
               "alkalmazasjelszo": True, "szokoz": True, "link": "https://login.yahoo.com/account/security"},
@@ -208,8 +208,8 @@ LEPESEK = {
         "A kapott jelszót másold a Jelszó mezőbe.",
     ],
     "outlook": [
-        "A Microsoft-fiókok (Outlook, Hotmail, Live) jelszóval már nem olvashatók levelezőprogramból.",
-        "Megoldás: az Outlookban állíts be továbbítást a számlalevelekről egy Gmail- vagy Freemail-címre, és azt add meg itt.",
+        "A Microsoft-fiókokhoz OAuth2 szükséges; jelszó nem kell.",
+        "Beállítások → Eszközök és szolgáltatások → Rezsikövető → E-mail fiók hozzáadása: az Outlook cím megadása után kövesd a Microsoft bejelentkezést.",
     ],
     "egyeb": [
         "Nézd meg a levelező súgójában, kell-e külön alkalmazásjelszó, és mi az IMAP-szerver neve.",
@@ -249,6 +249,7 @@ class Postafiok:
     ssl: bool = True
     napok: int = ALAP_NAPOK
     kuka: bool = True
+    oauth_token: str = field(default="", repr=False)
 
     @classmethod
     def adatbol(cls, sid: str, nev: str, data: dict[str, Any]) -> Postafiok:
@@ -633,7 +634,9 @@ def ssl_kontextus() -> ssl.SSLContext:
 
 def kapcsolodik(pf: Postafiok, gyar: Callable[[Postafiok], Any] | None = None) -> Any:
     """Bejelentkezett IMAP-kapcsolat. Hibás jelszó: HitelesitesiHiba; nem elérhető szerver: KapcsolatiHiba."""
-    if not pf.jelszo:
+    if pf.oauth_token and (pf.szerver != outlook_oauth.IMAP_HOST or pf.port != 993 or not pf.ssl):
+        raise HitelesitesiHiba("Outlook OAuth2 csak az ellenőrzött Microsoft IMAP-szerveren használható.")
+    if not pf.jelszo and not pf.oauth_token:
         raise JelszoHianyzik("Nincs megadva jelszó (visszaállítás után újra meg kell adni: E-mail fiók → Újrakonfigurálás).")
     try:
         if gyar is not None:
@@ -646,16 +649,25 @@ def kapcsolodik(pf: Postafiok, gyar: Callable[[Postafiok], Any] | None = None) -
     except (OSError, imaplib.IMAP4.error) as err:
         raise KapcsolatiHiba(f"A szerver nem érhető el ({pf.szerver}:{pf.port}): {err}") from err
     try:
-        imap.login(pf.felhasznalo, pf.jelszo)
+        if pf.oauth_token:
+            imap.authenticate("XOAUTH2", outlook_oauth.xoauth2(pf.felhasznalo, pf.oauth_token))
+        else:
+            imap.login(pf.felhasznalo, pf.jelszo)
     except imaplib.IMAP4.abort as err:
         _kilep(imap)
+        if pf.oauth_token:
+            raise KapcsolatiHiba("Outlook: a kapcsolat megszakadt bejelentkezés közben.") from None
         raise KapcsolatiHiba(f"A kapcsolat megszakadt bejelentkezés közben: {err}") from err
     except imaplib.IMAP4.error as err:
         _kilep(imap)
+        if pf.oauth_token:
+            raise HitelesitesiHiba("Outlook: az OAuth2 bejelentkezés sikertelen. Ellenőrizd az IMAP engedélyezését, majd konfiguráld újra a fiókot.") from None
         szoveg = err.args[0].decode("utf-8", "replace") if err.args and isinstance(err.args[0], bytes) else str(err)
         raise HitelesitesiHiba(f"{hitelesites_szoveg(pf.szerver)} (A szerver válasza: {szoveg[:200]})") from err
     except OSError as err:
         _kilep(imap)
+        if pf.oauth_token:
+            raise KapcsolatiHiba("Outlook: a kapcsolat megszakadt bejelentkezés közben.") from None
         raise KapcsolatiHiba(f"A kapcsolat megszakadt bejelentkezés közben: {err}") from err
     return imap
 

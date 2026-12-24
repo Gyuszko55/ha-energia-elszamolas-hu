@@ -4509,20 +4509,21 @@ ${mvm ? `<p class="kicsi fszkozos">Közös folyószámla: ${a.fiokok.length} tar
       html = `<p>Ha a szolgáltatóid (MVM, vízmű, Telekom…) e-mailben küldik a számlát, a Rezsikövető ki tudja olvasni őket a postafiókodból – utána <b>maguktól bekerülnek</b>, nem kell feltöltened.</p>
         <p><b>Ehhez két dolog kell:</b></p>
         <ol class="emnagy"><li>Az <b>e-mail címed</b>, ahová a számlák jönnek.</li>
-          <li>Egy <b>jelszó</b>: Gmailnél <b>alkalmazásjelszó</b> (2 perc alatt elkészíted, a következő lépés megmutatja hogyan), Freemailnél a szokásos jelszavad.</li></ol>
+          <li>Egy <b>jelszó</b>: Gmailnél <b>alkalmazásjelszó</b> (2 perc alatt elkészíted, a következő lépés megmutatja hogyan), Freemailnél a szokásos jelszavad, Outlooknál Microsoft OAuth2-bejelentkezés.</li></ol>
         <p class="kicsi">A Rezsikövető csak olvas: semmit nem töröl, nem helyez át, nem jelöl olvasottnak. A jelszó a saját Home Assistantodban marad.</p>
         <div class="gombok"><button type="button" class="fo" data-emlepes="2">Tovább</button></div>`;
     } else if (g.lepes === 2) {
       html = `<label>E-mail cím<input type="email" id="emcim" autocomplete="email" inputmode="email" placeholder="pl. kovacs.anna@gmail.com" value="${esc(g.email)}"></label>
         ${sugo}
-        <label>Jelszó${lv?.alkalmazasjelszo ? " (alkalmazásjelszó)" : ""}<input type="password" id="emjelszo" autocomplete="off" placeholder="${lv?.alkalmazasjelszo ? "pl. abcd efgh ijkl mnop" : ""}"></label>
+        ${lv?.oauth2 ? '<p>Outlook: a Microsoft OAuth2 bejelentkezéshez nyisd meg a <a href="/config/integrations/integration/hu_rezsi" target="_blank" rel="noopener">Rezsikövető integráció beállításait</a>, válaszd az E-mail fiók hozzáadása lehetőséget, és add meg ott a címet (jelszó nélkül).</p>' : ''}
+        <label${lv?.oauth2 ? " hidden" : ""}>Jelszó${lv?.alkalmazasjelszo ? " (alkalmazásjelszó)" : ""}<input type="password" id="emjelszo" autocomplete="off" placeholder="${lv?.alkalmazasjelszo ? "pl. abcd efgh ijkl mnop" : ""}"></label>
         <details class="emhalado"${g.halado ? " open" : ""}><summary>Haladó</summary>
           <label>Név (a panelen így látod)<input type="text" id="emnev" placeholder="${esc((g.email.split("@")[0]) || "pl. Saját")}"></label>
           <label>IMAP-szerver<input type="text" id="emszerver" placeholder="${esc(lv?.szerver || "imap.pelda.hu")}" value="${esc(g.szerver || "")}"></label>
           <label>Port<input type="number" id="emport" min="1" max="65535" value="${g.port || 993}"></label>
         </details>
         ${g.hiba ? `<div class="dhiba emhiba" role="alert">${esc(g.hiba).replace(/(https:\/\/[^\s)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')}</div>` : ""}
-        <div class="gombok"><button type="button" data-emlepes="1">Vissza</button><button type="button" class="fo" id="emkuld"${g.kuldes ? " disabled" : ""}>${g.kuldes ? "Belépés…" : "Kapcsolódás"}</button></div>`;
+        <div class="gombok"><button type="button" data-emlepes="1">Vissza</button><button type="button" class="fo" id="emkuld"${g.kuldes || lv?.oauth2 ? " disabled" : ""}>${g.kuldes ? "Belépés…" : "Kapcsolódás"}</button></div>`;
     } else if (g.lepes === 3) {
       html = `<div class="emkeres"><span class="porgo nagy" aria-hidden="true"></span><div><b>Keresem a számláidat…</b>
         <div class="kicsi">Az utolsó fél év leveleit nézem át (a Kukát is), és a számlákat a fiókjaidhoz rendelem. Ez több percig is tarthat – nyugodtan bezárhatod, a háttérben folytatódik.</div></div></div>

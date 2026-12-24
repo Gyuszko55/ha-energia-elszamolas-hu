@@ -38,7 +38,7 @@ from pathlib import Path
 
 import re
 
-from . import dijnet, email_szamlak, szamlak
+from . import dijnet, email_szamlak, szamlak, outlook_oauth as oauth
 from .beallitas import ELSZAMOLAS_MODOK, fix_dijas
 from .gaz_atalany import SZOBASZAMOK, TUZHELYEK
 from .const import (
@@ -667,6 +667,10 @@ class PostafiokFlow(ConfigSubentryFlow):
         super().__init__()
         self._regi: dict[str, Any] = {}
         self._szerkesztes = False
+        self._oauth_data: dict[str, Any] = {}
+        self._oauth_nev = ""
+        self._oauth_code: oauth.DeviceCode | None = None
+        self._oauth_tokens: oauth.Tokens | None = None
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         from .email_ha import bejelentkezes_ellenorzes, postafiok_adat  # noqa: PLC0415
@@ -681,7 +685,15 @@ class PostafiokFlow(ConfigSubentryFlow):
                     and bemenet.get(CONF_IMAP_SZERVER) == regi.get(CONF_IMAP_SZERVER):
                 bemenet.pop(CONF_IMAP_SZERVER, None)  # más levelezőre váltott: a szerver az új címből
             adat, nev = postafiok_adat(bemenet, regi)
-            if hiba := await bejelentkezes_ellenorzes(self.hass, adat, nev):
+            if email_szamlak.levelezo(adat[CONF_EMAIL_CIM])["kulcs"] == "outlook" and adat[CONF_IMAP_SZERVER] == oauth.IMAP_HOST:
+                if not email_szamlak.CIM_MINTA.match(adat[CONF_EMAIL_CIM]):
+                    hibak["base"] = "cim_hibas"
+                else:
+                    self._oauth_data = {**adat, CONF_JELSZO: "", CONF_IMAP_SZERVER: oauth.IMAP_HOST,
+                                        CONF_IMAP_PORT: 993, CONF_IMAP_SSL: True}
+                    self._oauth_nev = nev
+                    return await self.async_step_outlook()
+            elif hiba := await bejelentkezes_ellenorzes(self.hass, adat, nev):
                 hibak["base"] = hiba
                 lv = email_szamlak.levelezo(adat[CONF_EMAIL_CIM])
                 halado_nyitva = hiba in ("kapcsolat", "szerver_ismeretlen") or not lv["ismert"]
@@ -692,6 +704,7 @@ class PostafiokFlow(ConfigSubentryFlow):
                 return self.async_create_entry(title=nev, data=adat)
         alap = {**self._regi, **bemenet}
         alap.pop(CONF_JELSZO, None)  # a jelszót soha nem töltjük vissza az űrlapba
+        alap.pop(oauth.REFRESH_TOKEN, None)
         cim = alap.get(CONF_EMAIL_CIM, "")
         lv = email_szamlak.levelezo(cim) if cim else None
 
@@ -710,7 +723,7 @@ class PostafiokFlow(ConfigSubentryFlow):
         })
         mezok: dict[Any, Any] = {
             vol.Required(CONF_EMAIL_CIM, default=cim): TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL)),
-            (vol.Optional(CONF_JELSZO) if self._szerkesztes and self._regi.get(CONF_JELSZO) else vol.Required(CONF_JELSZO)):
+            vol.Optional(CONF_JELSZO):
                 TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
             vol.Required("halado"): section(halado, {"collapsed": not halado_nyitva}),
         }
@@ -723,6 +736,64 @@ class PostafiokFlow(ConfigSubentryFlow):
                 **email_szamlak.JELSZO_URL,  # a hibaüzenetek linkjei (hassfest: URL nem lehet a fordításban)
             },
         )
+
+    async def async_step_outlook(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Register a user-provided Microsoft public client; no client secret or mailbox password."""
+        errors = {}
+        if user_input is not None:
+            try:
+                self._oauth_code = await self.hass.async_add_executor_job(oauth.start, user_input[oauth.CLIENT_ID])
+                self._oauth_tokens = None
+                return await self.async_step_outlook_confirm()
+            except oauth.OAuthError as err:
+                errors["base"] = str(err)
+        previous = self._regi.get(oauth.CLIENT_ID)
+        field = vol.Required(oauth.CLIENT_ID, description={"suggested_value": previous}) if previous else vol.Required(oauth.CLIENT_ID)
+        return self.async_show_form(step_id="outlook", data_schema=vol.Schema({field: TextSelector()}), errors=errors,
+                                    description_placeholders={"email": self._oauth_data.get(CONF_EMAIL_CIM, "")})
+
+    async def async_step_outlook_confirm(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        from uuid import uuid4
+        code = self._oauth_code
+        if code is None:
+            return await self.async_step_outlook()
+        errors = {}
+        if user_input is not None:
+            try:
+                if self._oauth_tokens is None:
+                    self._oauth_tokens = await self.hass.async_add_executor_job(oauth.poll, code)
+                tokens = self._oauth_tokens
+                pf = email_szamlak.Postafiok.adatbol("", self._oauth_nev, self._oauth_data)
+                pf.oauth_token = tokens.access
+                await self.hass.async_add_executor_job(email_szamlak.bejelentkezes_proba, pf)
+            except oauth.OAuthError as err:
+                if str(err) in ("oauth_expired", "oauth_declined", "oauth_client", "oauth_reauth", "oauth_failed"):
+                    self._oauth_code = None
+                    self._oauth_tokens = None
+                    return self.async_show_form(step_id="outlook", data_schema=vol.Schema({
+                        vol.Required(oauth.CLIENT_ID, description={"suggested_value": code.client_id}): TextSelector()}),
+                        errors={"base": str(err)}, description_placeholders={"email": self._oauth_data[CONF_EMAIL_CIM]})
+                errors["base"] = str(err)
+            except email_szamlak.HitelesitesiHiba:
+                self._oauth_code = None
+                self._oauth_tokens = None
+                return self.async_show_form(step_id="outlook", data_schema=vol.Schema({
+                    vol.Required(oauth.CLIENT_ID, description={"suggested_value": code.client_id}): TextSelector()}),
+                    errors={"base": "oauth_imap"}, description_placeholders={"email": self._oauth_data[CONF_EMAIL_CIM]})
+            except email_szamlak.EmailHiba:
+                errors["base"] = "oauth_connection"
+            else:
+                adat = {**self._oauth_data, oauth.CLIENT_ID: code.client_id,
+                        oauth.REFRESH_TOKEN: tokens.refresh, oauth.GENERATION: uuid4().hex}
+                self._oauth_code = None
+                self._oauth_tokens = None
+                if self._szerkesztes:
+                    return self.async_update_and_abort(self._get_entry(), self._get_reconfigure_subentry(),
+                                                       title=self._oauth_nev, data=adat)
+                return self.async_create_entry(title=self._oauth_nev, data=adat)
+        return self.async_show_form(step_id="outlook_confirm", data_schema=vol.Schema({}), errors=errors,
+                                    description_placeholders={"code": code.user_code, "login_url": oauth.LOGIN_URL,
+                                                              "email": self._oauth_data[CONF_EMAIL_CIM]})
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         sub = self._get_reconfigure_subentry()

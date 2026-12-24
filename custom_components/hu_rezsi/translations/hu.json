@@ -252,13 +252,13 @@
       "step": {
         "user": {
           "title": "Számlák e-mailből{levelezo}",
-          "description": "Csak két dolog kell: az e-mail címed és a jelszó. A levelezőszervert a Rezsikövető a címből kitalálja.\n\n{lepesek}\n\nA Rezsikövető csak olvas: semmit nem töröl, nem helyez át, nem jelöl olvasottnak. A jelszó a Home Assistantban marad (a Rezsikövető-mentésbe nem kerül). Mentés után megkeresi az utolsó fél év számláit, és magától a fiókjaidhoz rendeli; amiben nem biztos, azt a Rezsikövető panelen kérdezi meg. {jelszo_megjegyzes}",
+          "description": "Add meg az e-mail címed és a jelszavad. Outlook esetén hagyd üresen a jelszómezőt: a következő lépésben Microsoft OAuth2 következik. A levelezőszervert a Rezsikövető a címből kitalálja.\n\n{lepesek}\n\nA Rezsikövető csak olvas: semmit nem töröl, nem helyez át, nem jelöl olvasottnak. A jelszó a Home Assistantban marad (a Rezsikövető-mentésbe nem kerül). Mentés után megkeresi az utolsó fél év számláit, és magától a fiókjaidhoz rendeli; amiben nem biztos, azt a Rezsikövető panelen kérdezi meg. {jelszo_megjegyzes}",
           "data": {
             "email_cim": "E-mail cím",
             "jelszo": "Jelszó (Gmailnél alkalmazásjelszó)"
           },
           "data_description": {
-            "jelszo": "Gmail, Yahoo, iCloud: alkalmazásjelszó (a szóközök nem számítanak). Freemail, Citromail: a szokásos jelszó."
+            "jelszo": "Gmail, Yahoo, iCloud: alkalmazásjelszó (a szóközök nem számítanak). Freemail, Citromail: a szokásos jelszó. Outlook/Hotmail: hagyd üresen."
           },
           "sections": {
             "halado": {
@@ -281,6 +281,17 @@
               }
             }
           }
+        },
+        "outlook": {
+          "title": "Outlook OAuth2",
+          "description": "A(z) {email} postafiókhoz szükséges egy Microsoft Entra alkalmazásazonosító (Client ID). Regisztrálj saját alkalmazást a Microsoft Entra felületén személyes Microsoft-fiókokhoz, engedélyezd a nyilvános ügyfélfolyamot, és az Office 365 Exchange Online delegált IMAP.AccessAsUser.All jogosultságát. Jelszó vagy kliens titkos kulcs nem kell.",
+          "data": {
+            "oauth_client_id": "Alkalmazás (ügyfél) azonosító"
+          }
+        },
+        "outlook_confirm": {
+          "title": "Microsoft-bejelentkezés",
+          "description": "Nyisd meg a **{login_url}** oldalt, add meg a **{code}** kódot, jelentkezz be a(z) **{email}** fiókkal, és hagyd jóvá az alkalmazást. Csak a saját Home Assistantodon indított kódot használd. A kód rövid ideig érvényes; a bejelentkezés után kattints a Tovább gombra."
         }
       },
       "error": {
@@ -288,15 +299,24 @@
         "hitelesites_gmail": "A Google nem engedte be: ide alkalmazásjelszó kell, nem a szokásos jelszavad. Készíts egyet itt: {gmail_url} (ehhez a kétlépcsős azonosításnak bekapcsolva kell lennie), és azt másold be.",
         "hitelesites_yahoo": "A Yahoo nem engedte be: ide alkalmazásjelszó kell. Készíts egyet: {yahoo_url} → Alkalmazásjelszó létrehozása.",
         "hitelesites_icloud": "Az iCloud nem engedte be: ide alkalmazásspecifikus jelszó kell. Készíts egyet: {icloud_url} → Bejelentkezés és biztonság → Alkalmazásspecifikus jelszavak.",
-        "hitelesites_outlook": "A Microsoft (Outlook, Hotmail) jelszóval már nem enged be levelezőprogramot. Állíts be továbbítást egy Gmail- vagy Freemail-címre, és azt add meg.",
+        "hitelesites_outlook": "Outlook: ellenőrizd az IMAP-hozzáférést, és konfiguráld újra az OAuth2-bejelentkezést.",
         "hitelesites_freemail": "A Freemail nem engedte be: ellenőrizd a címet és a jelszót, és hogy a freemail.hu Beállításaiban engedélyezve van-e a levelezőprogramos (IMAP) hozzáférés.",
         "hitelesites_citromail": "A Citromail nem engedte be: ellenőrizd a címet és a jelszót, és hogy a citromail.hu Beállításaiban engedélyezve van-e a levelezőprogramos (IMAP) hozzáférés.",
-        "nem_tamogatott": "A Microsoft (Outlook, Hotmail, Live) jelszóval már nem enged be levelezőprogramot. Állíts be ott továbbítást a számlalevelekről egy Gmail- vagy Freemail-címre, és azt add meg itt.",
+        "nem_tamogatott": "Outlook esetén Microsoft OAuth2 szükséges.",
         "kapcsolat": "A levelezőszerver nem érhető el. Ellenőrizd az internetkapcsolatot, és a Haladó részben a szerver nevét.",
         "szerver_ismeretlen": "Nem találtam a levelezőszerveredet. Nézd meg a levelező súgójában az IMAP-szerver nevét, és írd be a Haladó részbe.",
         "cim_hibas": "Ez nem tűnik e-mail címnek – ellenőrizd (pl. valaki@gmail.com).",
         "ismeretlen": "Váratlan hiba a bejelentkezéskor – lásd a naplót.",
-        "jelszo_kell": "Add meg a jelszót."
+        "jelszo_kell": "Add meg a jelszót.",
+        "oauth_pending": "Még nincs jóváhagyva a Microsoft-bejelentkezés. Várj néhány másodpercet, majd próbáld újra.",
+        "oauth_slow_down": "Túl gyors ellenőrzés. Várj néhány másodpercet.",
+        "oauth_declined": "A Microsoft-bejelentkezést elutasítottad. Indíts új bejelentkezést.",
+        "oauth_expired": "A kód lejárt. Kérj újat.",
+        "oauth_reauth": "Új Microsoft-bejelentkezés szükséges.",
+        "oauth_client": "Érvénytelen alkalmazásazonosító vagy hibás Entra alkalmazásbeállítás.",
+        "oauth_failed": "A Microsoft nem adott használható engedélyt. Indíts új bejelentkezést.",
+        "oauth_connection": "A Microsoft szolgáltatás vagy az IMAP-szerver nem érhető el. Próbáld újra.",
+        "oauth_imap": "Az Outlook IMAP-bejelentkezés sikertelen. Ellenőrizd a kiválasztott fiókot és hogy engedélyezve van-e az IMAP."
       },
       "abort": {
         "reconfigure_successful": "A beállítás mentve."

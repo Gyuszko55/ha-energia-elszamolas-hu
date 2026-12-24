@@ -28,7 +28,7 @@ FAJLNEV_MINTA = re.compile(r"^rezsikoveto_mentes_[0-9A-Za-z_\-]+\.zip$")
 SZAMLA_KITERJESZTESEK = {".pdf", ".xml"}
 REGI_ID = "_visszaallitas_regi_id"  # az alárendelt bejegyzés adataiban, amíg az új otthon első indulása át nem kulcsol
 # Ami soha nem kerül a mentésbe: az e-mail fiók jelszava (visszaállítás után a felhasználó újra megadja).
-TITKOS_KULCSOK = {"jelszo"}
+TITKOS_KULCSOK = {"jelszo", "oauth_refresh_token"}
 
 
 class MentesHiba(ValueError):
@@ -188,7 +188,7 @@ def titkok_nelkul(alarendeltek: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def jelszo_nelkuli_postafiokok(alarendeltek: list[dict[str, Any]]) -> list[str]:
     """A jelszó nélküli e-mail fiókok neve (visszaállítás után ezeknél újra meg kell adni a jelszót)."""
-    return [a.get("title") or "" for a in alarendeltek if a.get("subentry_type") == "postafiok" and not (a.get("data") or {}).get("jelszo")]
+    return [a.get("title") or "" for a in alarendeltek if a.get("subentry_type") == "postafiok" and not ((a.get("data") or {}).get("jelszo") or (a.get("data") or {}).get("oauth_refresh_token"))]
 
 
 def email_hivatkozas_atkulcsol(data: dict[str, Any], terkep: dict[str, str]) -> dict[str, Any] | None:

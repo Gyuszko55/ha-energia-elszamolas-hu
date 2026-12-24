@@ -1,5 +1,18 @@
 # Változások
 
+## Rezsikövető 2.8.2 – 2026-12-25
+
+- **Új: Outlook / Hotmail postafiók OAuth2-vel** (közösségi hozzájárulás). A Microsoft magánfiókjai (outlook.com,
+  hotmail.com, live.com, msn.com, outlook.hu, hotmail.hu) jelszóval nem engednek be levelezőprogramot; mostantól
+  Microsoft-bejelentkezéssel olvashatók. Beállítások → Eszközök és szolgáltatások → Rezsikövető → **E-mail fiók
+  hozzáadása**: az Outlook-cím után a jelszót üresen kell hagyni, a következő lépésben egy saját Microsoft Entra
+  alkalmazás azonosítója (Client ID; személyes fiókok, nyilvános ügyfélfolyamat, delegált `IMAP.AccessAsUser.All`),
+  majd a microsoft.com/devicelogin oldalon a megjelenő kód és a jóváhagyás. Kliens titkos kulcs és jelszó nem kell.
+- A hozzáférési token minden lekérdezés előtt frissül; a frissítő token csak a Home Assistant bejegyzésében van: a
+  Rezsikövető-mentésbe nem kerül (visszaállítás után újra be kell jelentkezni), a diagnosztikában ki van takarva,
+  naplóba nem íródik, és csak az `outlook.office365.com:993` szerverre megy.
+- Céges / iskolai Microsoft 365 (saját domain) fiókot ez a változat nem kezel; ott továbbra is a továbbítás a megoldás.
+
 ## Rezsikövető 2.8.1 – 2026-12-22
 
 - **Javítás** (#9): ha egy fix díjas fiókban (hitel, lízing, közös költség, hulladék, internet) két számla vagy

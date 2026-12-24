@@ -29,7 +29,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from . import email_szamlak as es
+from . import email_szamlak as es, outlook_oauth as oauth
 from types import MappingProxyType
 
 from .const import (
@@ -63,8 +63,7 @@ INTEGRACIO_OLDAL = "/config/integrations/integration/hu_rezsi"
 HIBA_SZOVEGEK = {
     "cim_hibas": "Ez nem tűnik e-mail címnek – ellenőrizd (pl. valaki@gmail.com).",
     "jelszo_kell": "Add meg a jelszót (Gmailnél az alkalmazásjelszót).",
-    "nem_tamogatott": "A Microsoft (Outlook, Hotmail, Live) jelszóval már nem enged be levelezőprogramot. Állíts be ott "
-                      "továbbítást a számlalevelekről egy Gmail- vagy Freemail-címre, és azt add meg itt.",
+    "nem_tamogatott": "Outlook: a Beállítások → Eszközök és szolgáltatások → Rezsikövető alatt add hozzá az e-mail fiókot OAuth2-vel.",
     "kapcsolat": "A levelezőszerver nem érhető el. Ellenőrizd az internetkapcsolatot; ha nem Gmail/Freemail címed van, "
                  "a Haladó részben a szerver nevét.",
     "szerver_ismeretlen": "Nem találtam a levelezőszerveredet. Nézd meg a levelező súgójában az „IMAP-szerver” nevét, "
@@ -124,6 +123,36 @@ async def bejelentkezes_ellenorzes(hass: HomeAssistant, adat: dict[str, Any], ne
     except es.EmailHiba:
         return "ismeretlen"
     return None
+
+
+async def aktualis_postafiok(hass: HomeAssistant, entry: ConfigEntry, sid: str, sub: ConfigSubentry) -> es.Postafiok:
+    """Get a fresh Outlook token without writing it to the invoice store or logs."""
+    if not sub.data.get(oauth.CLIENT_ID):
+        return es.Postafiok.adatbol(sid, sub.title, dict(sub.data))
+    locks = hass.data.setdefault(DOMAIN, {}).setdefault("oauth_locks", {})
+    lock = locks.setdefault((entry.entry_id, sid), asyncio.Lock())
+    async with lock:
+        current = entry.subentries.get(sid)
+        if current is None or not current.data.get(oauth.REFRESH_TOKEN):
+            raise es.HitelesitesiHiba("Outlook: Microsoft-bejelentkezés szükséges. Konfiguráld újra az e-mail fiókot.")
+        data = dict(current.data)
+        if data.get(CONF_IMAP_SZERVER) != oauth.IMAP_HOST or data.get(CONF_IMAP_PORT) != 993 or not data.get(CONF_IMAP_SSL):
+            raise es.HitelesitesiHiba("Outlook: hibás IMAP-beállítás. Konfiguráld újra az e-mail fiókot.")
+        try:
+            tokens = await hass.async_add_executor_job(oauth.refresh, data[oauth.CLIENT_ID], data[oauth.REFRESH_TOKEN])
+        except oauth.OAuthError as err:
+            if str(err) == "oauth_connection":
+                raise es.KapcsolatiHiba("A Microsoft hitelesítési kiszolgáló nem érhető el.") from None
+            raise es.HitelesitesiHiba("Outlook: a Microsoft-engedély lejárt vagy érvénytelen. Konfiguráld újra az e-mail fiókot.") from None
+        latest = entry.subentries.get(sid)
+        if latest is None or dict(latest.data) != data:
+            raise es.HitelesitesiHiba("Outlook: a fiók időközben változott. Próbáld újra.")
+        if tokens.refresh != data[oauth.REFRESH_TOKEN]:
+            data[oauth.REFRESH_TOKEN] = tokens.refresh
+            hass.config_entries.async_update_subentry(entry, latest, data=data)
+        pf = es.Postafiok.adatbol(sid, current.title, data)
+        pf.oauth_token = tokens.access
+        return pf
 
 
 def nevelo(nev: str) -> str:
@@ -406,10 +435,10 @@ class EmailFigyelo:
             all_.update(hiba=None, hiba_tipus=None, utolso_talalt=0)
             ir.async_delete_issue(self.hass, DOMAIN, issue_id(sid))
             return {"nev": sub.title, "fiokok": 0}
-        pf = es.Postafiok.adatbol(sid, sub.title, dict(sub.data))
         ismert = ismert_sorszamok(self.koord.tarolo.adat)
         latott = {} if latott_nelkul else dict(all_.get("latott") or {})
         try:
+            pf = await aktualis_postafiok(self.hass, self.entry, sid, sub)
             if auto:
                 er: es.Eredmeny = await self.hass.async_add_executor_job(
                     _futtat, pf, fiokok, Path(self.hass.config.config_dir), ismert, latott, dt_util.now().date(),
@@ -487,8 +516,8 @@ class EmailFigyelo:
         try:
             h = self.haztartas()
             fiokok = [self._fiok_info(fsid, fsub) for fsid, fsub in self.koord.fiokok().items()]
-            pf = es.Postafiok.adatbol(sid, sub.title, dict(sub.data))
             try:
+                pf = await aktualis_postafiok(self.hass, self.entry, sid, sub)
                 fe: es.Felderites = await self.hass.async_add_executor_job(
                     _felderit, pf, dt_util.now().date(), felado_terkep(self.koord.tar), fiokok,
                     Path(self.hass.config.config_dir), set(h["mellozott"]), {b["sid"] for b in self.bekotott(sid)})

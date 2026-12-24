@@ -19,7 +19,7 @@ REDACT = {
     "gyari_szam", "uj_gyari_szam", "mero", "szamla_merok", "meresi_pont", "meresi_pontok", "pod",
     "szamla_mappa", "dijnet_szolgaltato", "szenzor_nevek", "email",
     # E-mail fiók: a jelszó, a cím / felhasználónév, és a fiókok e-mailes szűrői (személyes feladó-cím, mérő, irsz.).
-    "jelszo", "email_cim", "email_feladok", "email_mero", "email_irsz", "latott", "utolso_talalatok",
+    "jelszo", "oauth_refresh_token", "email_cim", "email_feladok", "email_mero", "email_irsz", "latott", "utolso_talalatok",
     # Felderítés: a kérdésekben / ajánlatokban mérőszám, sorszám és összeg, az üzenetekben fióknév.
     "email_felderites", "felderites", "kerdesek", "ajanlatok", "uzenetek",
 }

@@ -252,13 +252,13 @@
       "step": {
         "user": {
           "title": "Bills from e-mail{levelezo}",
-          "description": "Only two things are needed: your e-mail address and the password. The mail server is worked out from the address.\n\n{lepesek}\n\nThe tracker only reads: nothing is deleted, moved or marked as read. The password stays in Home Assistant (not in the tracker's backup). After saving it looks for the last six months' bills and assigns them to your accounts; anything uncertain is asked on the panel. {jelszo_megjegyzes}",
+          "description": "Only two things are needed: your e-mail address and the password. The mail server is worked out from the address.\n\n{lepesek}\n\nThe tracker only reads: nothing is deleted, moved or marked as read. The password stays in Home Assistant (not in the tracker's backup). After saving it looks for the last six months' bills and assigns them to your accounts; anything uncertain is asked on the panel. {jelszo_megjegyzes} For Outlook/Hotmail, leave the password blank; the next step uses Microsoft OAuth2.",
           "data": {
             "email_cim": "E-mail address",
             "jelszo": "Password (Gmail: app password)"
           },
           "data_description": {
-            "jelszo": "Gmail, Yahoo, iCloud: app password (spaces don't matter). Freemail, Citromail: your usual password."
+            "jelszo": "Gmail, Yahoo, iCloud: app password (spaces don't matter). Freemail, Citromail: your usual password. Outlook/Hotmail: leave blank."
           },
           "sections": {
             "halado": {
@@ -281,6 +281,17 @@
               }
             }
           }
+        },
+        "outlook": {
+          "title": "Outlook OAuth2",
+          "description": "For {email}, provide your own Microsoft Entra application (client) ID. Register an app that supports personal Microsoft accounts, enable public client flows, and add the delegated Office 365 Exchange Online IMAP.AccessAsUser.All permission. No password or client secret is needed.",
+          "data": {
+            "oauth_client_id": "Application (client) ID"
+          }
+        },
+        "outlook_confirm": {
+          "title": "Microsoft sign-in",
+          "description": "Open **{login_url}**, enter **{code}**, sign in as **{email}**, then consent to the app. Only use the code you initiated in your own Home Assistant. The code expires shortly; after signing in, press Continue."
         }
       },
       "error": {
@@ -288,15 +299,24 @@
         "hitelesites_gmail": "Google refused the login: an app password is needed, not your usual password. Create one at {gmail_url} (2-Step Verification must be on) and paste it.",
         "hitelesites_yahoo": "Yahoo refused the login: an app password is needed. Create one: {yahoo_url} → Generate app password.",
         "hitelesites_icloud": "iCloud refused the login: an app-specific password is needed. Create one: {icloud_url} → Sign-In and Security → App-Specific Passwords.",
-        "hitelesites_outlook": "Microsoft (Outlook, Hotmail) no longer accepts password logins from mail programs. Forward the bill e-mails to a Gmail or Freemail address and use that.",
+        "hitelesites_outlook": "Outlook: check that IMAP is enabled and reconfigure OAuth2 sign-in.",
         "hitelesites_freemail": "Freemail refused the login: check the address and password, and that mail-program (IMAP) access is enabled in the freemail.hu settings.",
         "hitelesites_citromail": "Citromail refused the login: check the address and password, and that mail-program (IMAP) access is enabled in the citromail.hu settings.",
-        "nem_tamogatott": "Microsoft (Outlook, Hotmail, Live) no longer accepts password logins from mail programs. Forward the bill e-mails to a Gmail or Freemail address and use that here.",
+        "nem_tamogatott": "Outlook requires Microsoft OAuth2.",
         "kapcsolat": "The mail server can't be reached. Check the internet connection and the server name in Advanced.",
         "szerver_ismeretlen": "Couldn't find your mail server. Look up the IMAP server name in your provider's help and enter it in Advanced.",
         "cim_hibas": "This doesn't look like an e-mail address.",
         "ismeretlen": "Unexpected error during login – see the log.",
-        "jelszo_kell": "Enter the password."
+        "jelszo_kell": "Enter the password.",
+        "oauth_pending": "Microsoft sign-in is still pending. Wait a few seconds and try again.",
+        "oauth_slow_down": "Too many attempts. Wait a few seconds.",
+        "oauth_declined": "Microsoft sign-in was declined. Start again.",
+        "oauth_expired": "The code expired. Request a new one.",
+        "oauth_reauth": "Microsoft sign-in is required again.",
+        "oauth_client": "Invalid client ID or Entra application settings.",
+        "oauth_failed": "Microsoft did not return usable authorization. Start again.",
+        "oauth_connection": "The Microsoft service or IMAP server is unavailable. Try again.",
+        "oauth_imap": "Outlook IMAP authentication failed. Confirm the selected account and enable IMAP access."
       },
       "abort": {
         "reconfigure_successful": "Settings saved."

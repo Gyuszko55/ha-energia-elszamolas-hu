@@ -102,7 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> boo
 def _lenyomat(entry: RezsiConfigEntry) -> tuple:
     """Ami a számolást érinti: név, adatok, alárendelt bejegyzések (fiókok, szigetüzem) – az options nem."""
     return (entry.title, dict(entry.data),
-            {sid: (s.subentry_type, s.title, dict(s.data)) for sid, s in entry.subentries.items()})
+            {sid: (s.subentry_type, s.title, {k: v for k, v in s.data.items() if k != "oauth_refresh_token"}) for sid, s in entry.subentries.items()})
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> bool:
