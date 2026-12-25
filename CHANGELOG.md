@@ -1,5 +1,14 @@
 # Változások
 
+## Rezsikövető 2.10.2 – 2026-12-25
+
+- **Javítás – forgalmas postafiók** (#9): nem Gmail postafióknál (Outlook / Hotmail, más IMAP) a tartalom szerinti
+  besorolás átnézésenként mappánként csak a legújabb 200 levelet nézte meg. Sok hírlevél mellett így egy pár napos
+  szolgáltatói számla (pl. egy kéthetes DKV-számla) kimaradt, a fiók felvételekor lefutó féléves átnézésnél is. Mostantól
+  az ismert szolgáltatói feladók (DKV, MVM, Telekom, Euroleasing stb.) leveleit külön keresés hozza, a 200-as korlát
+  nélkül (mappánként legfeljebb 1000); a többi levélből (pl. továbbított számla) továbbra is a legújabb 200 kerül sorra.
+  Ugyanígy az e-mailes felderítésnél. A kimaradt számla a frissítés utáni első átnézéskor magától bejön.
+
 ## Rezsikövető 2.10.1 – 2026-12-25
 
 - **Saját azonosító mező:** hitel/lízing és üzemanyagkártya fióknál az e-mailes beállítás Haladó részében a „Mérő

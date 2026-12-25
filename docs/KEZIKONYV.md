@@ -1,6 +1,6 @@
 # Rezsikövető – telepítési és kezelési kézikönyv
 
-**Változat:** 2.10.1
+**Változat:** 2.10.2
 **Készítők:** Gyuszko55, Krissz55555
 
 > [!IMPORTANT]

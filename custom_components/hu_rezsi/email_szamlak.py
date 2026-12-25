@@ -46,6 +46,9 @@ ALAP_PORT = 993
 ALAP_NAPOK = 45
 IDOKORLAT = 40  # mp: kapcsolódás és egy-egy IMAP-parancs
 MAX_LEVEL = 200  # egy átnézésben legfeljebb ennyi levelet töltünk le mappánként (a keresés így sem fut el)
+# 2.10.2: nem Gmail postafióknál az ismert szolgáltatói feladók leveleire a MAX_LEVEL nem vonatkozik (forgalmas
+# postafiókban a régebbi számla különben kimaradt) – ezekből legfeljebb ennyi mappánként
+MAX_ISMERT_LEVEL = 1000
 # 2.4.3: egy PDF-melléklet, amely ennél nagyobb vagy több oldalas, nem számla (kézikönyv, prospektus): nem olvassuk
 # be – a pypdf tiszta Python, egy nagy PDF szövegre bontása percekig fogná a HA-t.
 PDF_MAX_BAJT = 8 * 1024 * 1024
@@ -679,6 +682,25 @@ def kereses(feladok: list[str], napok: int, ma: date, gmail_kiterjesztes: bool) 
     return ("SINCE", imap_datum(ma - timedelta(days=napok)), vagy(feladok))
 
 
+def keresett_uidok(imap: Any, feltetel: tuple[str, ...], feladok: list[str], napok: int, ma: date, gmail: bool,
+                   max_db: int) -> list[bytes] | None:
+    """2.10.2 – a keresés találatai (régebbitől az újabbig). Gmailnél a Gmail-kereső eleve csak a számlás leveleket adja,
+    ott a legújabb `max_db`. Máshol a tartalom szerinti keresés a visszatekintés minden levele: ebből a legújabb
+    `max_db`, ÉS külön kereséssel az ismert feladók minden levele (legfeljebb MAX_ISMERT_LEVEL) – különben egy
+    forgalmas postafiókban (sok hírlevél) a néhány napos szolgáltatói levél kiesett a legújabb `max_db` közül.
+    None: a keresés nem sikerült."""
+    typ, ids = imap.uid("SEARCH", *feltetel)
+    if typ != "OK":
+        return None
+    minden = (ids[0] or b"").split() if ids else []
+    if gmail or not feladok:
+        return minden[-max_db:]
+    typ, ids2 = imap.uid("SEARCH", *kereses(feladok, napok, ma, False))
+    ismert = ((ids2[0] or b"").split() if ids2 else []) if typ == "OK" else []
+    egyutt = set(minden[-max_db:]) | set(ismert[-MAX_ISMERT_LEVEL:])
+    return sorted(egyutt, key=lambda u: int(u) if u.isdigit() else 0)
+
+
 def _uzenet_bajtok(valasz: Any) -> bytes | None:
     for x in valasz or []:
         if isinstance(x, tuple) and len(x) > 1 and isinstance(x[1], (bytes, bytearray)):
@@ -1110,11 +1132,10 @@ def atnez(
             if typ != "OK":
                 _LOGGER.debug("%s: a(z) %s mappa nem nyitható meg", pf.nev, mappa)
                 continue
-            typ, ids = imap.uid("SEARCH", *feltetel)
-            if typ != "OK":
+            uidok = keresett_uidok(imap, feltetel, auto_feladok if auto else [], napok, ma, gm, MAX_LEVEL)
+            if uidok is None:
                 continue
-            uidok = (ids[0] or b"").split() if ids else []
-            for uid in uidok[-MAX_LEVEL:]:
+            for uid in uidok:
                 _level(imap, uid, ctx, latott_most)
                 time.sleep(LEVEL_SZUNET)
     except EmailHiba:
@@ -1377,10 +1398,10 @@ def felderit(
             typ, _ = imap.select(_idezett(mappa), readonly=True)
             if typ != "OK":
                 continue
-            typ, ids = imap.uid("SEARCH", *feltetel)
-            if typ != "OK":
+            uidok = keresett_uidok(imap, feltetel, sorted(felado_terkep), napok, ma, gm, FELDERITES_MAX)
+            if uidok is None:
                 continue
-            for uid in reversed(((ids[0] or b"").split() if ids else [])[-FELDERITES_MAX:]):
+            for uid in reversed(uidok):
                 if time.monotonic() > hatar:
                     allapot["reszleges"] = True
                     _LOGGER.info("%s: a számlakeresés elérte az időkorlátot (%d levél után) – részleges eredmény", pf.nev, allapot["levelek"])
