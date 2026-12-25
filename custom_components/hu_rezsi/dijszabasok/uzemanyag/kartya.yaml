@@ -1,0 +1,21 @@
+azonosito: uzemanyag/kartya
+nev: "Üzemanyagkártya – havi gyűjtőszámla (változó összeg)"
+kozmu: uzemanyag
+egyseg: db
+# 2.9.0 – üzemanyagkártya (pl. DKV): a tankolásokról havi gyűjtőszámla jön, az összege a tankolt mennyiségtől függ –
+# nincs havidíj, nincs várható összeg. A számla (Factur-X e-számla, akár zip-mellékletben) hozza a fizetendőt, a
+# határidőt és a tankolásokat (liter, termék); a panel ebből mutatja a havi költséget és az átlagos literárat.
+verziok:
+  - ervenyes_tol: 2000-01-01
+    forras: "Sablon – a számlák hozzák az összeget (nincs havidíj)"
+    ellenorzes:
+      allapot: sablon
+      datum: 2026-12-25
+      mivel: "sablon – változó összegű gyűjtőszámla"
+    szabalyok:
+      keret: {tipus: nincs}
+      alapdij:
+        mod: honaponkent
+    dijak:
+      alap:
+        alapdij_ho: 0

@@ -19,12 +19,12 @@ import xml.etree.ElementTree as ET
 from typing import Any
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
 _LOGGER = logging.getLogger(__name__)
 VALODI_LM = ("Dikt", "Leol")
-PDF_OLVASO_VERZIO = 6  # 2: MVM áram-PDF; 3: MVM végszámla; 4: Telekom PDF, üres oldal; 5: kelte nélküli, ISO-dátumos, MVM gáz-stornó; 6: beépített beolvasók (Mezőföldvíz) (a fel nem ismert fájlokat újrapróbálja)
+PDF_OLVASO_VERZIO = 7  # 7: Factur-X (beágyazott e-számla); 2: MVM áram-PDF; 3: MVM végszámla; 4: Telekom PDF, üres oldal; 5: kelte nélküli, ISO-dátumos, MVM gáz-stornó; 6: beépített beolvasók (Mezőföldvíz) (a fel nem ismert fájlokat újrapróbálja)
 
 
 @dataclass
@@ -46,7 +46,7 @@ class Meroallas:
 
 @dataclass
 class Szamla:
-    forras: str  # mvm_aram | mvm_gaz | dakov | dmrv | alfoldviz | mohu | hvsz
+    forras: str  # mvm_aram | mvm_gaz | dakov | dmrv | alfoldviz | mohu | hvsz | … | dkv | facturx
     sorszam: str
     kelte: date
     osszeg: Decimal | None  # fizetendő, bruttó (negatív: visszatérítés)
@@ -101,6 +101,9 @@ class Szamla:
     # Víz (ALFÖLDVÍZ elszámoló): a melegvízmérő szerint számlázott szennyvíz („meleg szennyvíz”) – mérő, időszak,
     # induló és záró állás, m³ ({"mero", "idoszak": (tol, ig), "indulo", "zaro", "m3"}).
     meleg_szennyviz: dict[str, Any] | None = None
+    # 2.9.0 – üzemanyagkártya (Factur-X): az elszámolt liter, a nettó számlaérték és a tankolások
+    # ({"liter", "netto", "tankolasok": [{"nap", "termek", "liter", "netto", "brutto"}]}).
+    uzemanyag: dict[str, Any] | None = None
 
     @property
     def merok(self) -> set[str]:
@@ -423,6 +426,152 @@ def one_pdf(szoveg: str, fajl: str = "") -> Szamla | None:
         hatarido=hatarido,
         fizetesi_mod=m.group(2).strip().capitalize(),
     )
+
+
+# --- 2.9.0: Factur-X / ZUGFeRD (EN 16931, UN/CEFACT CII) – szabványos e-számla, a PDF-be ágyazva vagy önálló XML-ként ---
+
+_CII_RSM = "{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}"
+_CII_RAM = "{urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100}"
+_CII_UDT = "{urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100}"
+FACTURX_NEVEK = ("factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml", "zugferd.xml")  # a beágyazott XML szokásos nevei
+FACTURX_MAX_BAJT = 2 * 1024 * 1024  # ennél nagyobb beágyazott XML nem számla
+LITER_EGYSEGEK = {"LTR", "L"}  # UN/ECE Rec. 20: liter
+# A kiállító adószáma (közösségi vagy magyar) → a forrás. A többi Factur-X számla „facturx” (közmű nélkül: a fiók
+# feladó- és tárgyszűrője dönt).
+FACTURX_KIALLITOK = {"HU30048650": "dkv", "30048650": "dkv"}
+
+
+def _cii_nap(e: ET.Element | None) -> date | None:
+    """CII dátum: <udt:DateTimeString format="102">20261218</udt:DateTimeString> → date."""
+    if e is None:
+        return None
+    s = (e.findtext(f"{_CII_UDT}DateTimeString") or "").strip()
+    if not re.fullmatch(r"\d{8}", s):
+        return None
+    try:
+        return date(int(s[:4]), int(s[4:6]), int(s[6:]))
+    except ValueError:
+        return None
+
+
+def facturx_xml(adat: bytes, fajl: str = "") -> Szamla | None:
+    """Factur-X / ZUGFeRD / XRechnung-CII számla (rsm:CrossIndustryInvoice). Sorszám, kelte, fizetési határidő, a
+    fizetendő (DuePayableAmount; híján GrandTotalAmount) és a számla bruttó értéke, az időszak a tételek teljesítési
+    napjaiból. Jóváíró számla (TypeCode 381): negatív összeg. Literben számlázott tételeknél (üzemanyag) a tankolások:
+    nap, termék, liter, nettó egységár, bruttó érték – Szamla.uzemanyag. A szöveges megjegyzéseket (IncludedNote) nem
+    használja: a DKV-nál a „PAYMENTAMOUNT” a fizetendő századát mutatja."""
+    if len(adat) > FACTURX_MAX_BAJT:
+        return None
+    gyoker = ET.fromstring(adat)
+    if gyoker.tag != f"{_CII_RSM}CrossIndustryInvoice":
+        return None
+    dok = gyoker.find(f"{_CII_RSM}ExchangedDocument")
+    tr = gyoker.find(f"{_CII_RSM}SupplyChainTradeTransaction")
+    if dok is None or tr is None:
+        return None
+    sorszam = (dok.findtext(f"{_CII_RAM}ID") or "").strip()
+    kelte = _cii_nap(dok.find(f"{_CII_RAM}IssueDateTime"))
+    if not sorszam or kelte is None:
+        return None
+    tipuskod = (dok.findtext(f"{_CII_RAM}TypeCode") or "").strip()
+    elszam = tr.find(f"{_CII_RAM}ApplicableHeaderTradeSettlement")
+    if elszam is None:
+        return None
+    osszesito = elszam.find(f"{_CII_RAM}SpecifiedTradeSettlementHeaderMonetarySummation")
+    if osszesito is None:
+        return None
+    fizetendo = _szam(osszesito.findtext(f"{_CII_RAM}DuePayableAmount"))
+    brutto = _szam(osszesito.findtext(f"{_CII_RAM}GrandTotalAmount"))
+    netto = _szam(osszesito.findtext(f"{_CII_RAM}TaxBasisTotalAmount"))
+    if fizetendo is None:
+        fizetendo = brutto
+    if fizetendo is None:
+        return None
+    if tipuskod == "381":  # jóváíró számla: a CII-ben pozitív összegek
+        fizetendo, brutto, netto = -abs(fizetendo), (-abs(brutto) if brutto is not None else None), (-abs(netto) if netto is not None else None)
+    penznem = (elszam.findtext(f"{_CII_RAM}InvoiceCurrencyCode") or "").strip().upper()
+    if penznem and penznem != "HUF":
+        _LOGGER.info("%s: nem forintos e-számla (%s) – kihagyva", fajl, penznem)
+        return None
+    hatarido = _cii_nap(elszam.find(f"{_CII_RAM}SpecifiedTradePaymentTerms/{_CII_RAM}DueDateDateTime"))
+    afa_kulcs = _szam(elszam.findtext(f"{_CII_RAM}ApplicableTradeTax/{_CII_RAM}RateApplicablePercent"))
+    kiallito = tr.find(f"{_CII_RAM}ApplicableHeaderTradeAgreement/{_CII_RAM}SellerTradeParty")
+    adoszamok = set()
+    if kiallito is not None:
+        adoszamok = {(x.text or "").strip().replace("-", "")[:10] for x in kiallito.iter(f"{_CII_RAM}ID")} - {""}
+    forras = next((FACTURX_KIALLITOK[a] for a in adoszamok if a in FACTURX_KIALLITOK), "facturx")
+    napok: list[date] = []
+    tankolasok: list[dict[str, Any]] = []
+    for tetel in tr.findall(f"{_CII_RAM}IncludedSupplyChainTradeLineItem"):
+        tol = _cii_nap(tetel.find(f".//{_CII_RAM}BillingSpecifiedPeriod/{_CII_RAM}StartDateTime"))
+        ig = _cii_nap(tetel.find(f".//{_CII_RAM}BillingSpecifiedPeriod/{_CII_RAM}EndDateTime")) or tol
+        napok += [d for d in (tol, ig) if d]
+        menny = tetel.find(f"{_CII_RAM}SpecifiedLineTradeDelivery/{_CII_RAM}BilledQuantity")
+        if menny is None or (menny.get("unitCode") or "").upper() not in LITER_EGYSEGEK:
+            continue
+        liter = _szam(menny.text)
+        if liter is None:
+            continue
+        sor_netto = _szam(tetel.findtext(f".//{_CII_RAM}SpecifiedTradeSettlementLineMonetarySummation/{_CII_RAM}LineTotalAmount"))
+        kulcs = _szam(tetel.findtext(f".//{_CII_RAM}ApplicableTradeTax/{_CII_RAM}RateApplicablePercent"))
+        kulcs = afa_kulcs if kulcs is None else kulcs
+        tankolasok.append({
+            "nap": (tol or ig or kelte).isoformat(),
+            "termek": (tetel.findtext(f"{_CII_RAM}SpecifiedTradeProduct/{_CII_RAM}Name") or "").strip()[:40],
+            "liter": str(liter),
+            **({"netto": str(sor_netto)} if sor_netto is not None else {}),
+            **({"brutto": str((sor_netto * (1 + kulcs / 100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))} if sor_netto is not None and kulcs is not None else {}),
+        })
+    if not napok:
+        teljesites = _cii_nap(tr.find(f"{_CII_RAM}ApplicableHeaderTradeDelivery/{_CII_RAM}ActualDeliverySupplyChainEvent/{_CII_RAM}OccurrenceDateTime"))
+        napok = [teljesites] if teljesites else []
+    sz = Szamla(
+        forras=forras,
+        sorszam=sorszam,
+        kelte=kelte,
+        osszeg=fizetendo,
+        tipus="egyeb",  # a jóváíró számla nem stornó (nem érvénytelenít egy megnevezett számlát): negatív összeg
+        idoszak=(min(napok), max(napok)) if napok else None,
+        fajl=fajl,
+        szamlaertek=brutto if brutto is not None else fizetendo,
+        hatarido=hatarido,
+    )
+    if tankolasok:
+        liter_ossz = sum((Decimal(t["liter"]) for t in tankolasok), Decimal(0))
+        sz.uzemanyag = {
+            "liter": str(liter_ossz),
+            "tankolasok": tankolasok[:200],
+            **({"netto": str(netto)} if netto is not None else {}),
+        }
+    return sz
+
+
+def facturx_csatolmany(fajl: Path) -> bytes | None:
+    """A PDF-be ágyazott Factur-X / ZUGFeRD XML (ha van, és nem túl nagy) – a szöveg kibontása nélkül."""
+    from pypdf import PdfReader  # noqa: PLC0415 – csak PDF-nél kell
+
+    try:
+        csatolt = PdfReader(str(fajl)).attachments or {}
+    except Exception:  # noqa: BLE001 – sérült / szokatlan PDF: nincs beágyazott számla
+        return None
+    for nev in csatolt:
+        if nev.lower() in FACTURX_NEVEK:
+            adat = (csatolt[nev] or [b""])[0]
+            if adat and len(adat) <= FACTURX_MAX_BAJT:
+                return adat
+    return None
+
+
+def facturx_pdf(fajl: Path) -> Szamla | None:
+    """Factur-X PDF: a beágyazott XML-ből olvas (a PDF szövege nem kell)."""
+    adat = facturx_csatolmany(fajl)
+    if adat is None:
+        return None
+    try:
+        return facturx_xml(adat, fajl.name)
+    except ET.ParseError as err:
+        _LOGGER.debug("%s: a beágyazott e-számla XML nem olvasható: %s", fajl, err)
+        return None
 
 
 # --- Távhő: HVSZ Zrt. – APEH-XML (http://www.apeh.hu/2005/szamla) ----------------------------------------
@@ -1363,7 +1512,8 @@ def beolvas_fajl(fajl: Path) -> Szamla | None:
 
 def _xml_szamla(fajl: Path) -> Szamla | None:
     adat = fajl.read_bytes()
-    return mvm_xml(adat, fajl.name) or mohu_xml(adat, fajl.name) or hvsz_xml(adat, fajl.name) or telekom_xml(adat, fajl.name)
+    return (mvm_xml(adat, fajl.name) or mohu_xml(adat, fajl.name) or hvsz_xml(adat, fajl.name) or telekom_xml(adat, fajl.name)
+            or facturx_xml(adat, fajl.name))
 
 
 def _xml_par_olvashato(xml: Path) -> bool:
@@ -1410,6 +1560,8 @@ def _beolvas_fajl(fajl: Path) -> Szamla | None:
         if fajl.suffix.lower() == ".pdf":
             if fajl.with_suffix(".xml").exists() and _xml_par_olvashato(fajl.with_suffix(".xml")):
                 return None  # az XML-t olvassuk helyette (ha az nem ismerhető fel, a PDF-et)
+            if (sz := facturx_pdf(fajl)) is not None:  # 2.9.0: beágyazott szabványos e-számla (pl. DKV)
+                return sz
             if _mvm_pdf(fajl):  # a fölösleges DAKÖV-próba egy MVM-PDF-en annyi, mint maga a beolvasás
                 sima = pdf_szoveg(fajl, "plain")
                 sz = mvm_aram_szoveg(sima, fajl.name) or mvm_gaz_szoveg(sima, fajl.name)

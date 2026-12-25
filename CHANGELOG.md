@@ -1,5 +1,19 @@
 # Változások
 
+## Rezsikövető 2.9.0 – 2026-12-25
+
+- **Új fióktípus: Üzemanyagkártya (havi gyűjtőszámla)** (#9). Mérő és havidíj nélküli fiók, változó összegű számlákkal:
+  nincs „díjváltozás” és „elmaradt számla” jelzés, a várható következő számla az utolsó három átlaga. Szolgáltató: DKV
+  Mobility, Egyéb üzemanyagkártya, vagy Egyedi. A kártyán az utolsó 12 hónap literje és az átlagos literár, a
+  Részletek alatt a legutóbbi számla tankolásai.
+- **Új: Factur-X / ZUGFeRD e-számla olvasása.** Az EU-s szabványos e-számla (EN 16931) a PDF-be ágyazva vagy önálló
+  XML-ként: sorszám, kelte, határidő, fizetendő, nettó, időszak, és a literes tételekből a tankolások. A vevő adatai
+  nem kerülnek tárolásra. A DKV-számla tartalom szerint is besorolódik (fiókajánlat egy gombnyomással); más kiállító
+  Factur-X számláját a fiók kézi szűrője viszi a helyére. A korábban fel nem ismert PDF-eket a mappákban újraolvassa.
+- **Új: zip-melléklet.** A zipben érkező számlát (pl. DKV: e-számla + tankolási kimutatás) a levélolvasó kibontja; ha
+  van benne szabványos e-számla, csak azt menti. Korlátok: legfeljebb 10 fájl, 10 MB; mappában lévő, rejtett,
+  titkosított, gyanúsan tömörített fájlt és zipben zipet nem bont ki.
+
 ## Rezsikövető 2.8.2 – 2026-12-25
 
 - **Új: Outlook / Hotmail postafiók OAuth2-vel** (közösségi hozzájárulás). A Microsoft magánfiókjai (outlook.com,

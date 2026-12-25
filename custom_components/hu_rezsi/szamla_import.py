@@ -11,7 +11,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 try:
@@ -44,14 +44,14 @@ def _d(x: Any) -> date:
 
 
 # Ezek a számlák soha nem hordoznak mérőszámot: a „számla-mérők” szűrő nem zárhatja ki őket.
-MERO_NELKULI_FORRAS = {"hvsz", "mohu", "telekom", "one", "euroleasing"}
+MERO_NELKULI_FORRAS = {"hvsz", "mohu", "telekom", "one", "euroleasing", "dkv", "facturx"}
 
 
 # 2.4.13: a beolvasó forrása → a közmű. A felismert, más közművű számla (pl. MVM villanyszámla a gázfiók mappájában)
 # nem a fiók számlája. A „közös költség” fiók bármit gyűjthet: ott nincs ilyen kizárás.
 FORRAS_KOZMU = {"mvm_aram": "villany", "mvm_gaz": "gaz", "dakov": "viz", "dmrv": "viz", "alfoldviz": "viz",
                 "mohu": "hulladek", "hvsz": "tavho", "telekom": "tavkozles", "one": "tavkozles",
-                "euroleasing": "hitel"}
+                "euroleasing": "hitel", "dkv": "uzemanyag"}
 
 
 def mas_kozmu(szamla: Any, kozmu: str | None) -> bool:
@@ -223,6 +223,7 @@ def folyoszamla_meta(sz: Szamla) -> dict[str, Any]:
         **({"fizetesi_mod": sz.fizetesi_mod} if sz.fizetesi_mod else {}),
         **({"sztornozott": sz.sztornozott} if sz.sztornozott else {}),
         **({"meleg_szennyviz": meleg_szennyviz_meta(sz.meleg_szennyviz)} if sz.meleg_szennyviz else {}),
+        **({"uzemanyag": sz.uzemanyag} if getattr(sz, "uzemanyag", None) else {}),
     }
 
 
@@ -538,11 +539,14 @@ def _honap_mulva(d: date, honap: int) -> date:
 
 
 def szamla_statisztika(tarolt: dict[str, Any], ma: date, fix_dij: bool = False, honap: int | None = None,
-                       idenyes: list[int] | None = None, szamla_dij: Decimal | None = None) -> dict[str, Any] | None:
+                       idenyes: list[int] | None = None, szamla_dij: Decimal | None = None,
+                       valtozo: bool = False) -> dict[str, Any] | None:
     """Az utolsó 12 hónap számláinak összege, és a következő számla várható napja és összege
     (a beállított számlázási gyakoriság, ennek híján a legutóbbi számlák szokásos időköze alapján). Figyelmeztet
     díjváltozásra és elmaradt számlára. idenyes: idényes díjnál (pl. üdülő hulladékdíja) a díjköteles hónapok – a
-    díjmentes időszakra nem jön számla, a következő a következő idényben."""
+    díjmentes időszakra nem jön számla, a következő a következő idényben. valtozo (2.9.0, üzemanyagkártya): mérő nélküli,
+    de változó összegű számlák – nincs díjváltozás- és elmaradt-számla-jelzés (tankolás nélküli hónapban nem jön számla),
+    a következő számla összege az utolsó (legfeljebb) három átlaga; a literben számlázott tételekből „uzemanyag”."""
     # A számla saját (bruttó) értéke – nem a fizetendő: az MVM közös folyószámláján a fizetendő egy másik fiók
     # jóváírását / túlfizetését is tartalmazhatja (pl. H-számla 22 607 Ft, fizetendő −25 522 Ft).
     # A stornó és az általa sztornózott számla kimarad (az újra kiállított számít).
@@ -578,7 +582,9 @@ def szamla_statisztika(tarolt: dict[str, Any], ma: date, fix_dij: bool = False, 
         tol, ig = (szamlak[i][2] or [None, None])[:2]
         return (_d(ig) - _d(tol)).days if tol and ig else None
 
-    if fix_dij and szamla_dij:
+    if valtozo:
+        pass  # változó összegű gyűjtőszámla: az eltérés nem díjváltozás
+    elif fix_dij and szamla_dij:
         # Ismert havidíjnál (× számlázási hónapok) a legutóbbi számla ehhez mérve: egyszeri tétel (kiszállás, munkadíj)
         # vagy díjváltozás – a két számla közti különbség önmagában félrevezető.
         elt = sz[-1][1] - szamla_dij
@@ -599,16 +605,55 @@ def szamla_statisztika(tarolt: dict[str, Any], ma: date, fix_dij: bool = False, 
         while kovetkezo.isoformat() in lemondott:
             n += 1
             kovetkezo = _honap_mulva(sz[-1][0], honap * n) if not idenyes else _honap_mulva(alap, honap * (n - 1))
-    if kovetkezo and (ma - kovetkezo).days > 21:
+    if kovetkezo and (ma - kovetkezo).days > 21 and not valtozo:
         figy.append(f"elmaradt számla: {kovetkezo.isoformat()} körül kellett volna jönnie")
     return {
         "eves_osszeg": int(sum(eves, Decimal(0))),
         "eves_db": len(eves),
         "kovetkezo_datum": kovetkezo,
-        "kovetkezo_osszeg": int(sz[-1][1]),
+        "kovetkezo_osszeg": int(sum((v for _d, v in sz[-3:]), Decimal(0)) / len(sz[-3:])) if valtozo else int(sz[-1][1]),
         "idokoz_nap": idokoz,
         "figyelmeztetes": "; ".join(figy) or None,
         "dij_elteres": dij_elteres,
+        **({"uzemanyag": u} if (u := uzemanyag_statisztika(tarolt, ma)) else {}),
+    }
+
+
+def uzemanyag_statisztika(tarolt: dict[str, Any], ma: date) -> dict[str, Any] | None:
+    """2.9.0 – üzemanyagkártya: az utolsó 12 hónap számláinak literje, összege és az átlagos literár (bruttó Ft/l), a
+    havi bontás (a számla kelte szerint) és a legutóbbi számla tankolásai. Csak a literes tételt hordozó számlákból."""
+    kihagy = ervenytelenek(tarolt.get("szamlak") or {})
+    lista = []
+    for k, x in (tarolt.get("szamlak") or {}).items():
+        u = x.get("uzemanyag") or {}
+        if k in kihagy or not u.get("liter") or not x.get("kelte") or (v := sajat_ertek(x)) is None:
+            continue
+        try:
+            lista.append((_d(x["kelte"]), Decimal(str(u["liter"])), Decimal(str(v)), u.get("tankolasok") or []))
+        except (InvalidOperation, ValueError):
+            continue
+    if not lista:
+        return None
+    lista.sort(key=lambda t: t[0])
+    eves = [t for t in lista if (ma - t[0]).days <= 365]
+    liter = sum((t[1] for t in eves), Decimal(0))
+    osszeg = sum((t[2] for t in eves), Decimal(0))
+    havi: dict[str, dict[str, Any]] = {}
+    for d, lit, v, _t in eves:
+        h = havi.setdefault(d.strftime("%Y-%m"), {"liter": Decimal(0), "osszeg": Decimal(0)})
+        h["liter"] += lit
+        h["osszeg"] += v
+    return {
+        "eves_liter": float(liter.quantize(Decimal("0.01"))),
+        "eves_osszeg": int(osszeg),
+        "atlag_ar": int((osszeg / liter).quantize(Decimal("1"))) if liter > 0 else None,
+        "havi": [{"honap": k, "liter": float(h["liter"].quantize(Decimal("0.01"))), "osszeg": int(h["osszeg"])}
+                 for k, h in sorted(havi.items())],
+        "utolso_tankolasok": [
+            {"nap": t.get("nap"), "termek": t.get("termek"), "liter": float(Decimal(str(t.get("liter") or 0))),
+             **({"brutto": int(Decimal(str(t["brutto"])))} if t.get("brutto") else {})}
+            for t in lista[-1][3][:30]
+        ],
     }
 
 

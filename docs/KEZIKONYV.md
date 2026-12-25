@@ -1,12 +1,14 @@
 # Rezsikövető – telepítési és kezelési kézikönyv
 
-**Változat:** 2.7.0
+**Változat:** 2.9.0
 **Készítők:** Gyuszko55, Krissz55555
 
 > [!IMPORTANT]
 > A Rezsikövető **tájékoztató jellegű** számítás. Nem helyettesíti a szolgáltató számláját; a valódi összeg mindig a számlán szerepel.
 
 > [!NOTE]
+> **Újdonságok a 2.9.0-ban:** új fióktípus: **Üzemanyagkártya** (változó összegű havi gyűjtőszámla, mérő nélkül; liter és átlagos literár); a szabványos **Factur-X / ZUGFeRD e-számla** olvasása (PDF-be ágyazva vagy XML-ként), és a **zip-mellékletben** érkező számla – lásd [6.7.4](#674-üzemanyagkártya).
+>
 > **Újdonságok a 2.8.0-ban:** új fióktípus: **Hitel, lízing** (havi törlesztő, mérő nélkül), a törlesztő-értesítő e-mailből (Euroleasing; más bank feladó-szűrővel) – lásd [6.7.3](#673-hitel-lízing).
 >
 > **Újdonságok a 2.7.0-ban:** fogyasztói részszámla (egy fiók almérője – fűtés, autótöltő, hőszivattyú – mennyiséggel, költséggel, részaránnyal; a HC Thermostat „Fűtés fogyasztása” így a gázszámla fűtési része lesz); napelemes fióknál önfogyasztás, önellátás és napelem-többlet; Tarifa-ajánló: az elmúlt 12 hónap A1-en, A2-n (és D-n) mennyi lett volna.
@@ -493,6 +495,15 @@ A lakásba a fűtés és a használati melegvíz a távhőszolgáltatótól jön
 - **Havi törlesztő:** a fiók kártyáján a **Saját díjak** alatt add meg (Ft/hó). Ha nem adod meg, két azonos összegű értesítő után a Rezsikövető magától átveszi, és értesít róla. Ha később eltér (kamatforduló, előtörlesztés), a kártyán ugyanaz a két gomb jelenik meg, mint a fix díjas fiókoknál: **Ez az új havidíj** vagy **Egyszeri eltérés – rendben**.
 - **Törlesztő-értesítő e-mailből:** a melléklet nélküli értesítőből a fizetendő összeg és az esedékesség kerül a fiókba előírásként (határidővel); azonosítója a szerződésszám és az esedékesség, így egy értesítő csak egyszer kerül be. A bankszámlaszámot és a befizetői azonosítót nem olvassa ki. Az **Euroleasing** feladója (`euroleasing.hu`) ismert: az e-mailes felderítés fiókot ajánl, egy gombnyomással kész. **Más banknál** válaszd az „Egyéb bank, hitelező” szolgáltatót, és az E-mailes számlák lépés kézi szűrőjében add meg a bank feladóját (cím vagy domain). Felismert megfogalmazások: „Fizetendő”, „Esedékes összeg / törlesztőrészlet”, „Törlesztőrészlet”, „Lízingdíj”, „Terhelendő összeg”, illetve „Esedékesség”, „Fizetési határidő”, „Terhelés napja”; a levélben szerepelnie kell a hitel, kölcsön, lízing vagy törlesztő szónak.
 - **Kézzel:** ha a hitelező nem küld értesítőt, a **Saját díjak** alatti havi összeg adja a várható tételt, a befizetés pedig kézzel (vagy a folyószámlán) rögzíthető, mint bármely számláé.
+
+### 6.7.4 Üzemanyagkártya
+
+- **Közmű: Üzemanyagkártya (havi gyűjtőszámla).** A kártyás tankolásokról havonta jön egy számla; az összege a tankolt mennyiségtől függ. Mérő nincs, havidíj nincs (a kártyán nincs **Saját díjak** gomb), és a kártya nem jelez „díjváltozást” vagy „elmaradt számlát” – tankolás nélküli hónapban nem jön számla. Szolgáltató: DKV Mobility, Egyéb üzemanyagkártya, vagy Egyedi. A várható következő számla az utolsó (legfeljebb) három számla átlaga.
+- **Factur-X / ZUGFeRD e-számla:** az EU-s szabványos e-számlát (EN 16931, a PDF-be ágyazott `factur-x.xml`, vagy önálló XML) magától olvassa: sorszám, kelte, fizetési határidő, fizetendő (bruttó), nettó végösszeg, a teljesítések időszaka, és a literben számlázott tételekből a tankolások (nap, termék, liter, bruttó érték). A vevő adatait (név, cím, adószám, kártyaszám) nem tárolja. Jóváíró számla negatív összeggel kerül be. Nem forintos e-számlát nem olvas. Az ilyen számla más szolgáltatónál is felismerhető; tartalom szerinti besorolás (fiókajánlat) a DKV-nál van, más kiállítónál a fiók kézi szűrője (feladó) dönt.
+- **Zip-melléklet:** ha a számla zipben jön (a DKV így küldi: e-számla és tankolási kimutatás), a levélolvasó kibontja, és ha van benne szabványos e-számla, csak azt menti – a kimutatás nem kerül a mappába. Biztonsági korlátok: legfeljebb 10 fájl és 10 MB-os zip, mappában lévő, rejtett, titkosított, gyanúsan tömörített fájlt és zipben zipet nem bont ki.
+- **A kártyán:** a Számlák sorban az utolsó 12 hónap literje és az átlagos literár (bruttó Ft/l); a Részletek alatt a legutóbbi számla tankolásai.
+- **Egyéni vállalkozó:** a fiók a bruttó (fizetendő) összeget követi; a nettó végösszeg a számla adatai között megvan.
+- **DKV:** a feladó (`dkv-mobility.com`) ismert: az e-mailes felderítés fiókot ajánl, egy gombnyomással kész.
 
 ### 6.8 Szigetüzem (kísérleti)
 

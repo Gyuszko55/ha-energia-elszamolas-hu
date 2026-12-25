@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_TERMELES,
     FIX_DIJAS,
+    VALTOZO_OSSZEGU,
     CONF_KOV_EVES,
     CONF_DIJSZABAS,
     CONF_GYARI_SZAM,
@@ -1631,6 +1632,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                         idenyes=(self.tar.felold(_hozzarendeles(fiok, most.date()), most.date(), fiok.szolgaltato, fiok.feluliras)
                                  .szabalyok.get("alapdij") or {}).get("honapok") if beallitas.fix_dijas(sub.data) else None,
                         szamla_dij=self._fix_szamla_dij(fiok, sub, tarolt) if beallitas.fix_dijas(sub.data) else None,
+                        valtozo=sub.data.get(CONF_KOZMU) in VALTOZO_OSSZEGU,
                     ), esedekes_e
                 ),
                 napelem_hiba=napelem_hiba,
@@ -2058,6 +2060,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
     def _sajat_dij_mezok(self, sub: ConfigSubentry) -> list[tuple[str, str, str]]:
         if beallitas.fix_dijas(sub.data) and sub.data.get(CONF_KOZMU) not in FIX_DIJAS:
             return []  # mérő nélküli gáz: országos egységár × átalány-MJ, nincs saját havidíj
+        if sub.data.get(CONF_KOZMU) in VALTOZO_OSSZEGU:
+            return []  # 2.9.0: üzemanyagkártya – a számla összege változó, nincs havidíj
         if beallitas.fix_dijas(sub.data):
             return self.SAJAT_DIJ_MEZOK["_fix"]
         return self.SAJAT_DIJ_MEZOK.get(sub.data.get(CONF_KOZMU), [])
@@ -2118,6 +2122,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             return True
         if not beallitas.fix_dijas(sub.data) or not sub.data.get(CONF_SZAMLAZAS_HONAP) or tarolt.get("fix_dij_tanulva"):
             return False
+        if sub.data.get(CONF_KOZMU) in VALTOZO_OSSZEGU:
+            return False                                    # 2.9.0: üzemanyagkártya – változó összeg, nincs havidíj
         if any(f.get("kulcs") == "dijak.alapdij_ho" for f in tarolt.get("feluliras") or []):
             return False                                    # kézzel (vagy a panel gombjával) már megadták
         honap = int(sub.data[CONF_SZAMLAZAS_HONAP])

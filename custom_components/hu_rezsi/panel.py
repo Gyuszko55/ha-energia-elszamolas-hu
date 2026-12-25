@@ -675,7 +675,7 @@ def ws_szamla_kimutatas(hass: HomeAssistant, connection: websocket_api.ActiveCon
         connection.send_error(msg["id"], "nincs_otthon", "Nincs ilyen otthon.")
         return
     koord = entry.runtime_data
-    sorrend = {"villany": 0, "gaz": 1, "viz": 2, "tavho": 3, "hulladek": 4, "kozos": 5, "tavkozles": 6, "hitel": 7}
+    sorrend = {"villany": 0, "gaz": 1, "viz": 2, "tavho": 3, "hulladek": 4, "kozos": 5, "tavkozles": 6, "hitel": 7, "uzemanyag": 8}
     fiokok = []
     for sid, sub in koord.fiokok().items():
         tarolt = koord.tarolo.fiok(sid)

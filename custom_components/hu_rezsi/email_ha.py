@@ -55,7 +55,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 UTOLSO_TALALATOK = 10
-EGY_GOMBOS = {"tavkozles": "tavkozles/elofizetes", "hitel": "hitel/torleszto"}  # ajánlatból egy gombnyomással kész fiók
+EGY_GOMBOS = {"tavkozles": "tavkozles/elofizetes", "hitel": "hitel/torleszto", "uzemanyag": "uzemanyag/kartya"}  # ajánlatból egy gombnyomással kész fiók
 UZENET_NAP = 14  # a panel ennyi napig mutatja a felderítés üzeneteit (vagy amíg „Rendben”-t nem nyomnak)
 INTEGRACIO_OLDAL = "/config/integrations/integration/hu_rezsi"
 

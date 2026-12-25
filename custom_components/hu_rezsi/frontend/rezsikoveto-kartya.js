@@ -43,7 +43,7 @@ if (!window.__huRezsiKartyaFigyelo) {
   });
 }
 
-const IKON = { villany: "mdi:flash", gaz: "mdi:fire", viz: "mdi:water", tavho: "mdi:radiator", hulladek: "mdi:trash-can-outline", kozos: "mdi:office-building-outline", tavkozles: "mdi:router-wireless", hitel: "mdi:bank-outline" };
+const IKON = { villany: "mdi:flash", gaz: "mdi:fire", viz: "mdi:water", tavho: "mdi:radiator", hulladek: "mdi:trash-can-outline", kozos: "mdi:office-building-outline", tavkozles: "mdi:router-wireless", hitel: "mdi:bank-outline", uzemanyag: "mdi:gas-station-outline" };
 const FRISSITES_MS = 5 * 60 * 1000;
 const MAX_TETEL = 6;  // 2 oszlop × 3 sor
 // A ház egyetlen vonallal: a talajvonal balról befut a bal falba, kémény, tető, jobb fal, a padlón balra, a végén

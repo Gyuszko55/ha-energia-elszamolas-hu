@@ -21,7 +21,7 @@ except ImportError:  # tesztek: a csomag HA nélkül, közvetlenül
     from szamla_import import _aktiv
     from szamlak import Meroallas, Szamla, mero_azonosito
 
-KOZMUVEK = ["villany", "gaz", "viz", "hulladek", "tavho", "kozos", "tavkozles", "hitel"]
+KOZMUVEK = ["villany", "gaz", "viz", "hulladek", "tavho", "kozos", "tavkozles", "hitel", "uzemanyag"]
 TIPUSOK = ["resz", "elszamolo", "egyeb", "storno"]
 MODOK = {"leolvasott": "Leol", "diktalt": "Dikt", "becsult": "Becs"}
 MIN_SZOVEG = 80  # ennél rövidebb kinyert szöveg: szkennelt (képes) PDF

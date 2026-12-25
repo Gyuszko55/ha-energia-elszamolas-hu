@@ -23,6 +23,8 @@ import re
 import ssl
 import tempfile
 import time
+import zipfile
+from io import BytesIO
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from email.message import EmailMessage
@@ -49,6 +51,12 @@ PDF_MAX_BAJT = 8 * 1024 * 1024
 PDF_MAX_OLDAL = 20
 LEVEL_SZUNET = 0.05  # mp levelenként: a végrehajtó szál átengedi a GIL-t, a HA eseményhurka közben is szóhoz jut
 SZAMLA_KITERJESZTESEK = {".pdf", ".xml"}
+# 2.9.0: zip-melléklet (pl. DKV üzemanyagkártya-számla: e-számla PDF + tankolási kimutatás). Csak a gyökérben lévő,
+# titkosítatlan PDF/XML fájlokat bontjuk ki, korlátokkal (tömörítési bomba, útvonal-trükk ellen).
+ZIP_MAX_BAJT = 10 * 1024 * 1024  # maga a zip
+ZIP_MAX_FAJL = 10  # ennél több fájlt tartalmazó zip nem számla
+ZIP_MAX_KIBONTVA = 20 * 1024 * 1024  # a kibontott PDF/XML fájlok együtt
+ZIP_MAX_ARANY = 200  # tömörítési arány fájlonként (afölött bomba)
 LATOTT_TARTAS_NAP = 7  # a visszatekintésen túl ennyi napig emlékszünk a feldolgozott levelekre
 GMAIL_GAZDAK = ("gmail.com", "googlemail.com")
 HONAPOK = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")  # IMAP-dátum (nem helyi)
@@ -391,14 +399,70 @@ def mentendo_nev(nev: str, targy: str) -> str:
     return p.stem + p.suffix.lower()
 
 
+def zip_tartalom(adat: bytes, nev: str = "") -> list[tuple[str, bytes]]:
+    """2.9.0 – egy zip-melléklet PDF/XML fájljai: (név, tartalom). Mappában lévő, titkosított, túl nagy vagy gyanúsan
+    tömörített fájl, zipben zip: kimarad; hibás vagy túl nagy zip: üres lista. Ha a zipben van szabványos e-számla
+    (Factur-X PDF vagy XML), csak az(oka)t adja – a mellette lévő kimutatás (pl. a DKV tankolási listája) nem számla."""
+    if len(adat) > ZIP_MAX_BAJT:
+        _LOGGER.debug("%s: túl nagy zip, kihagyva", nev)
+        return []
+    try:
+        with zipfile.ZipFile(BytesIO(adat)) as z:
+            tagok = [i for i in z.infolist() if not i.is_dir()]
+            if len(tagok) > ZIP_MAX_FAJL:
+                _LOGGER.debug("%s: túl sok fájl a zipben (%d), kihagyva", nev, len(tagok))
+                return []
+            ki: list[tuple[str, bytes]] = []
+            osszes = 0
+            for i in tagok:
+                fnev = i.filename.replace("\\", "/")
+                if "/" in fnev or fnev.startswith(".") or Path(fnev).suffix.lower() not in SZAMLA_KITERJESZTESEK:
+                    continue
+                if i.flag_bits & 0x1:  # titkosított tag
+                    continue
+                if i.file_size > PDF_MAX_BAJT or (i.compress_size and i.file_size / i.compress_size > ZIP_MAX_ARANY):
+                    continue
+                osszes += i.file_size
+                if osszes > ZIP_MAX_KIBONTVA:
+                    break
+                with z.open(i) as f:
+                    tartalom = f.read(PDF_MAX_BAJT + 1)  # a fejlécben megadott méretnek nem hiszünk vakon
+                if tartalom and len(tartalom) <= PDF_MAX_BAJT:
+                    ki.append((fnev, tartalom))
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, NotImplementedError, RuntimeError) as err:
+        _LOGGER.debug("%s: a zip nem bontható ki: %s", nev, err)
+        return []
+    eszamlak = [(n, a) for n, a in ki if _eszamla(n, a)]
+    return eszamlak or ki
+
+
+def _eszamla(nev: str, adat: bytes) -> bool:
+    """Szabványos e-számla-e: önálló CII-XML, vagy PDF beágyazott Factur-X XML-lel."""
+    if nev.lower().endswith(".xml"):
+        return b"CrossIndustryInvoice" in adat[:4096]
+    with tempfile.TemporaryDirectory(prefix="hu_rezsi_zip_") as tmp:
+        f = Path(tmp) / "a.pdf"
+        f.write_bytes(adat)
+        return szamlak.facturx_csatolmany(f) is not None
+
+
 def mellekletek(uzenet: EmailMessage) -> list[tuple[str, bytes]]:
-    """A PDF/XML mellékletek (a továbbított, csatolt levelekben lévők is): (eredeti név, tartalom)."""
+    """A PDF/XML mellékletek (a továbbított, csatolt levelekben lévők is): (eredeti név, tartalom). 2.9.0: a zip-
+    mellékletből a benne lévő PDF/XML fájlok (zip_tartalom)."""
     ki = []
     for resz in uzenet.walk():
         if resz.is_multipart():
             continue
         nev = resz.get_filename()
-        if not nev or Path(nev).suffix.lower() not in SZAMLA_KITERJESZTESEK:
+        if not nev:
+            continue
+        kit = Path(nev).suffix.lower()
+        if kit == ".zip":
+            adat = resz.get_payload(decode=True)
+            if adat:
+                ki.extend(zip_tartalom(adat, nev))
+            continue
+        if kit not in SZAMLA_KITERJESZTESEK:
             continue
         adat = resz.get_payload(decode=True)
         if adat:
@@ -740,18 +804,21 @@ FORRASOK: dict[str, tuple[str, frozenset[str], str]] = {
     "telekom": ("tavkozles", frozenset({"telekom"}), "Telekom-számla"),
     "one": ("tavkozles", frozenset({"one"}), "One-számla"),
     "euroleasing": ("hitel", frozenset({"euroleasing"}), "Euroleasing-értesítő"),
+    "dkv": ("uzemanyag", frozenset({"dkv"}), "DKV üzemanyagszámla"),
 }
 # A közérthető üzenet alanya: „Az MVM villanyszámlái mostantól e-mailből jönnek a „Villany A1” fiókhoz.”
 FORRAS_ALANY = {
     "mvm_aram": "Az MVM villanyszámlái", "mvm_gaz": "Az MVM gázszámlái", "dakov": "A DAKÖV vízszámlái", "dmrv": "A DMRV vízszámlái",
     "alfoldviz": "Az ALFÖLDVÍZ vízszámlái", "mohu": "A MOHU számlái", "hvsz": "A HVSZ távhőszámlái",
     "telekom": "A Telekom számlái", "one": "A One számlái", "euroleasing": "Az Euroleasing törlesztő-értesítői",
+    "dkv": "A DKV üzemanyagszámlái",
 }
 # Az ajánlat-kártya mondata: „Telekom-számlákat találtam, de nincs ilyen fiók.”
 FORRAS_TARGY = {
     "mvm_aram": "MVM villanyszámlákat", "mvm_gaz": "MVM gázszámlákat", "dakov": "DAKÖV vízszámlákat", "dmrv": "DMRV vízszámlákat",
     "alfoldviz": "ALFÖLDVÍZ vízszámlákat", "mohu": "MOHU-számlákat", "hvsz": "HVSZ távhőszámlákat",
     "telekom": "Telekom-számlákat", "one": "One-számlákat", "euroleasing": "Euroleasing törlesztő-értesítőket",
+    "dkv": "DKV üzemanyagszámlákat",
 }
 MERO_NELKULI_DIJSZABASOK = {"gaz/mero_nelkuli"}  # a const.FIX_DIJSZABASOK mása (ez a modul HA nélkül is fut)
 ARSZABASOK = {"villany/a1": "A1", "villany/h": "H", "villany/b": "B"}  # a fiók díjszabása → a számla árszabása
@@ -901,7 +968,7 @@ def egyertelmu(jeloltek: list[AutoFiok], ok: str) -> AutoFiok | None:
 # ------------------------------------------------------------------------------------------------ keresés (tartalom)
 
 
-MELLEKLET_SZERKEZET = re.compile(rb'(?i)"application"\s+"(pdf|xml|octet-stream)"|"text"\s+"xml"|\.(pdf|xml)"')
+MELLEKLET_SZERKEZET = re.compile(rb'(?i)"application"\s+"(pdf|xml|octet-stream|zip|x-zip-compressed)"|"text"\s+"xml"|\.(pdf|xml|zip)"')
 
 
 def _melleklete_van(imap: Any, uid: bytes) -> bool:
@@ -921,7 +988,7 @@ def kereses_tartalom(feladok: list[str], napok: int, ma: date, gmail_kiterjeszte
     feladok = sorted({f.replace('"', "") for f in feladok if f})
     if gmail_kiterjesztes:
         felado = f"from:({' OR '.join(feladok)}) " if feladok else ""
-        return ("X-GM-RAW", _idezett(f"newer_than:{napok}d {{{felado}filename:pdf filename:xml}}"))
+        return ("X-GM-RAW", _idezett(f"newer_than:{napok}d {{{felado}filename:pdf filename:xml filename:zip}}"))
     return ("SINCE", imap_datum(ma - timedelta(days=napok)))
 
 

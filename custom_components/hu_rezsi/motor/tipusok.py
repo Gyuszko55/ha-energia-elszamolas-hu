@@ -16,6 +16,7 @@ class Kozmu(StrEnum):
     TAVKOZLES = "tavkozles"  # internet, TV, telefon: fix havi előfizetés, havi számlával
     KOZOS = "kozos"  # társasházi közös költség: fix havi díj (közgyűlési határozat), számla helyett havi előírás
     HITEL = "hitel"  # 2.8.0: hitel, lízing – havi törlesztő (előírás), mérő és fogyasztás nélkül
+    UZEMANYAG = "uzemanyag"  # 2.9.0: üzemanyagkártya – változó összegű havi gyűjtőszámla, mérő nélkül
     TAVHO = "tavho"  # távhő: mért melegvíz (m³) + fűtési alapdíj és hődíj-átalány havi tételként
 
 

@@ -282,6 +282,7 @@ KOZMU_SZAVAK = {
     "villany": ["villamos energia", "villamosenergia", "kWh"], "gaz": ["földgáz", "MJ"], "viz": ["ivóvíz", "víziközmű", "m3"],
     "hulladek": ["hulladék", "ürítés"], "tavho": ["távhő", "hődíj"], "kozos": ["közös költség"], "tavkozles": ["internet", "telefon"],
     "hitel": ["lízingdíj", "törlesztő", "kölcsön", "hitel"],
+    "uzemanyag": ["üzemanyag", "gázolaj", "benzin", "LTR"],
 }
 
 
