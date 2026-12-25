@@ -86,10 +86,12 @@ def kovetkezo_szamla(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], ma: 
         if vegek:
             tol = date.fromisoformat(max(vegek)[:10]) + timedelta(days=1)
             ho = int((f.get("utem") or {}).get("szamlazas_honap") or 1)
+            nap = (f.get("utem") or {}).get("szamlazas_nap")  # 2.9.1: napos ütem (üzemanyagkártya, pl. kéthetente)
+            lep = (lambda t: t + timedelta(days=int(nap))) if nap else (lambda t: _honap_mulva(t, ho))
             # A lemondott (soha meg nem érkező) várt számla időszaka kimarad: a következő az utána jövő.
             for _ in {x.get("kovetkezo_datum") for x in f.get("lemondott_szamlak") or []}:  # várt kelte szerint egyszer
-                tol = _honap_mulva(tol, ho)
-            x["tol"], x["ig"] = tol.isoformat(), (_honap_mulva(tol, ho) - timedelta(days=1)).isoformat()
+                tol = lep(tol)
+            x["tol"], x["ig"] = tol.isoformat(), (lep(tol) - timedelta(days=1)).isoformat()
     dij = fiz = x["osszeg"]
     if es.get("kovetkezo_osszeg_brutto") is not None and es.get("kovetkezo_osszeg") == x["osszeg"]:
         dij = int(es["kovetkezo_osszeg_brutto"])
@@ -99,6 +101,9 @@ def kovetkezo_szamla(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], ma: 
         ki["varva"] = str(es["kovetkezo_datum"])[:10]  # a várt kelte: ezzel mondható le (soha meg nem érkező számla)
     if x["forras"] == "atalany":
         return ki | {"cimke": "pontos", "magyarazat": "A szerződött átalány szerint – a mérőállástól független."}
+    if x["forras"] == "fix" and (f.get("utem") or {}).get("szamlazas_nap"):
+        # 2.9.1: változó összegű gyűjtőszámla (üzemanyagkártya) – becslés az utolsó számlák átlagából
+        return ki | {"cimke": "becsult", "magyarazat": "Az utolsó (legfeljebb három) számla átlaga; az összeg a tankolásoktól függ."}
     if x["forras"] == "fix":
         return ki | {"cimke": "pontos", "magyarazat": "Fix díj a díjszabás szerint."}
     dk = f.get("diktalt_szamla") or {}

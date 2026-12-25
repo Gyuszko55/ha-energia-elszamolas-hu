@@ -10,7 +10,7 @@ import copy
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -725,7 +725,7 @@ def lemondott_datumok(tarolt: dict[str, Any]) -> set[str]:
 
 def esedekes(
     tarolt: dict[str, Any], ma: date, periodus_honap: int | None, varhato_osszeg: Decimal | None,
-    kozos_utolso: date | None = None,
+    kozos_utolso: date | None = None, idokoz_nap: int | None = None,
 ) -> dict[str, Any] | None:
     """Ebben a hónapban esedékes számlák: a már kiállítottak és a számlázási ütem szerint még várható.
 
@@ -734,7 +734,9 @@ def esedekes(
 
     periodus_honap: számlázási ütem (1 havi, 2 kéthavi, 3 negyedéves); ha nincs megadva, a számlák
     szokásos időközéből. varhato_osszeg: a következő számla várható összege (átalány × időszak, fix díj);
-    ha nincs, az utolsó számla összege.
+    ha nincs, az utolsó számla összege. idokoz_nap (2.9.1, változó összegű gyűjtőszámla – üzemanyagkártya): az ütem
+    napokban (pl. a DKV kéthetente számláz); a következő számla a legutóbbi + ennyi nap, „elmaradt” nincs (tankolás
+    nélkül nem jön számla).
     """
     sz = sorted(
         (_d(x["kelte"]), Decimal(str(x["osszeg"])), k)
@@ -761,17 +763,27 @@ def esedekes(
     ho_vege = _honap_mulva(ho_eleje, 1)
     e_havi = [(d, x, k) for d, x, k in sz if ho_eleje <= d < ho_vege]
     alap = max(sz[-1][0], kozos_utolso) if kozos_utolso else sz[-1][0]
-    kovetkezo = _honap_mulva(alap, periodus_honap)
-    # A felhasználó jóváhagyásával lemondott (soha meg nem érkező) várt számla: a következő az utána jövő ütem.
     lemondott, n = lemondott_datumok(tarolt), 1
-    while kovetkezo.isoformat() in lemondott:
-        n += 1
-        kovetkezo = _honap_mulva(alap, periodus_honap * n)  # a hónap vége ne csússzon (aug. 31. → okt. 31.)
-    elmaradt = kovetkezo < ho_eleje
+    if idokoz_nap:
+        kovetkezo = alap + timedelta(days=idokoz_nap)
+        while kovetkezo.isoformat() in lemondott:
+            n += 1
+            kovetkezo = alap + timedelta(days=idokoz_nap * n)
+        # tankolás nélküli időszakban nem jön számla: ha a várt nap elmúlt, a következő ütem napja (nem „késik”)
+        while kovetkezo < ma:
+            kovetkezo += timedelta(days=idokoz_nap)
+    else:
+        kovetkezo = _honap_mulva(alap, periodus_honap)
+        # A felhasználó jóváhagyásával lemondott (soha meg nem érkező) várt számla: a következő az utána jövő ütem.
+        while kovetkezo.isoformat() in lemondott:
+            n += 1
+            kovetkezo = _honap_mulva(alap, periodus_honap * n)  # a hónap vége ne csússzon (aug. 31. → okt. 31.)
+    elmaradt = kovetkezo < ho_eleje and not idokoz_nap
     osszeg = Decimal(varhato_osszeg) if varhato_osszeg is not None else utolso_nem_nulla
     e_havi_varhato = osszeg if (ho_eleje <= kovetkezo < ho_vege) else (osszeg if elmaradt else Decimal(0))
     return {
         "periodus_honap": periodus_honap,
+        **({"idokoz_nap": idokoz_nap} if idokoz_nap else {}),
         "kovetkezo_datum": kovetkezo,
         "kovetkezo_osszeg": int(round(osszeg)),
         "elmaradt": elmaradt,
@@ -780,6 +792,23 @@ def esedekes(
         "e_havi_varhato": int(round(e_havi_varhato)),
         "e_havi_osszesen": int(sum((x for _, x, _ in e_havi), Decimal(0)) + round(e_havi_varhato)),
     }
+
+
+def valtozo_utem(tarolt: dict[str, Any]) -> tuple[int | None, Decimal | None]:
+    """2.9.1 – változó összegű gyűjtőszámla (üzemanyagkártya): a számlázás üteme napokban (a legutóbbi legfeljebb hat
+    számla keltéinek medián időköze, 7–92 nap közé szorítva) és a várható összeg (az utolsó legfeljebb három számla
+    saját értékének átlaga). Egy számlánál még nincs ütem (None)."""
+    kihagy = ervenytelenek(tarolt.get("szamlak") or {})
+    lista = sorted((_d(x["kelte"]), v) for k, x in (tarolt.get("szamlak") or {}).items()
+                   if k not in kihagy and x.get("kelte") and (v := sajat_ertek(x)) is not None and v != 0)
+    if not lista:
+        return None, None
+    atlag = (sum((Decimal(str(v)) for _, v in lista[-3:]), Decimal(0)) / len(lista[-3:])).quantize(Decimal("1"))
+    utolsok = lista[-6:]
+    napok = sorted((b[0] - a[0]).days for a, b in zip(utolsok, utolsok[1:]) if (b[0] - a[0]).days > 0)
+    if not napok:
+        return None, atlag
+    return min(max(napok[len(napok) // 2], 7), 92), atlag
 
 
 def szamlazasi_eltolas(tarolt: dict[str, Any]) -> int | None:

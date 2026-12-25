@@ -82,7 +82,7 @@ from . import szamla_import as szamla_import_
 from .szamla_import import (
     szamla_allasok,
     IMPORT_VERZIO, befizetesek_egyesitese, folyoszamla_meta, hozzatartozik, mappas_adatok_torlese, regiszter_rogzit, szamla_meta, atalany_szamitas, esedekes, rogzit, szamla_statisztika, szamlazasi_ablak,
-    szamlazasi_eltolas, ujraertekel, sajat_ertek, kezi_idoszak_potlas, automatikus_rendezes, storno_parositas,
+    szamlazasi_eltolas, ujraertekel, sajat_ertek, kezi_idoszak_potlas, automatikus_rendezes, storno_parositas, valtozo_utem,
 )
 from . import fizetes, kifogas, kimutatas, sziget_ha
 from . import reszszamla_ha
@@ -1426,6 +1426,12 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             # Szaldónál az átalány (MVM: a nettó fogyasztás havi része) a nettóval vethető össze, nem a vételezéssel.
             atalany_e["betaplalas"] = napelem.idoszak_betaplalas(szaldo_betap, tol, ig, most)
         periodus = int(sub.data.get(CONF_SZAMLAZAS_HONAP) or 0) or None
+        # 2.9.1: változó összegű gyűjtőszámla (üzemanyagkártya) – az ütem a számlák tényleges időköze napokban (a DKV
+        # kéthetente számláz), nem a beállított hónap; a várható összeg az utolsó számlák átlaga.
+        valtozo = sub.data.get(CONF_KOZMU) in VALTOZO_OSSZEGU
+        utem_nap, valtozo_atlag = valtozo_utem(tarolt) if valtozo else (None, None)
+        if valtozo:
+            periodus = None
         tavleolv = beallitas.elszamolas_mod(sub.data) == "tavleolvasas"
         # Átalánynál a számla az átalány szerint jön – de ha a legutóbbi számla után diktáltunk, a diktált állás
         # felülírja az átalány mennyiségét: a következő számla a diktált fogyasztás díja.
@@ -1490,7 +1496,9 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 diktalas = utem_szerinti_diktalas(d(max(vegek)), periodus, ablak_, most.date(), szab["honap"])
         # A következő számla várható összege: fix díjnál a díj × ütem, átalánynál a napi átalány × az ütem napjai.
         varhato_szamla = None
-        if beallitas.fix_dijas(sub.data):
+        if valtozo:
+            varhato_szamla = valtozo_atlag
+        elif beallitas.fix_dijas(sub.data):
             varhato_szamla = havi_alapdij_honapokra(fiok, self.tar, most.date(), periodus or 3)
         elif diktalt_e:
             varhato_szamla = Decimal(diktalt_e["osszeg"])
@@ -1505,7 +1513,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             # Lezárt fiók: a hátralévő számlák a szokásos ütem szerint, utólag jönnek – a mai nap szerint.
             esedekes_ma, szamlazasi_most = helyi_most().date(), helyi_most()
         esedekes_e = esedekes(tarolt, esedekes_ma, periodus, varhato_szamla,
-                              self._kozos_utolso_kelte(sid) if (diktalt_e or {}).get("kozos") else None)
+                              self._kozos_utolso_kelte(sid) if (diktalt_e or {}).get("kozos") else None, idokoz_nap=utem_nap)
         if uton and esedekes_e and not beallitas.reszszamlas(sub.data) and not beallitas.fix_dijas(sub.data) and not veg:
             # Mért fióknál a lezárt, még nem számlázott időszak a következő számla (az ütem szerinti napon); a folyó
             # időszaké az azutáni. A becsült összeg a „még nem érkezett” sorban számít (nem duplán).
@@ -1544,7 +1552,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                                "kovetkezo_osszeg": 0, "elmaradt": False, "nincs_tobb": True, "szunetel": True}
             if szunetel_e["most"]:
                 atalany_e = None  # részszámla sem jön
-        szamlazasi_e = None if (esedekes_e or {}).get("nincs_tobb") else await self._szamlazasi(
+        szamlazasi_e = None if (esedekes_e or {}).get("nincs_tobb") or valtozo else await self._szamlazasi(
             sid, fiok, ny, atalany_e, esedekes_e, periodus or (esedekes_e or {}).get("periodus_honap"), szamlazasi_most,
             fix=beallitas.fix_dijas(sub.data),
         )
@@ -1553,7 +1561,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             szamlazasi_e["diktalt"] = True
         utem = {
             "szolgaltato": (self.tar.szolgaltatok.get(sub.data.get(CONF_SZOLGALTATO)) or {}).get("nev") or sub.data.get(CONF_SZOLGALTATO),
-            "szamlazas_honap": periodus or (esedekes_e or {}).get("periodus_honap"),
+            "szamlazas_honap": None if utem_nap else periodus or (esedekes_e or {}).get("periodus_honap"),
+            **({"szamlazas_nap": utem_nap} if utem_nap else {}),
             "elszamolas_honap": ciklus,
             "kovetkezo_elszamolas": (
                 leolvasas if leolvasas and leolvasas >= most.date() - timedelta(days=31)
@@ -1628,7 +1637,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                 szamla_stat=_stat_esedekessel(
                     szamla_statisztika(
                         tarolt, most.date(), fix_dij=beallitas.fix_dijas(sub.data),
-                        honap=int(sub.data[CONF_SZAMLAZAS_HONAP]) if beallitas.fix_dijas(sub.data) and sub.data.get(CONF_SZAMLAZAS_HONAP) else None,
+                        honap=int(sub.data[CONF_SZAMLAZAS_HONAP]) if beallitas.fix_dijas(sub.data) and sub.data.get(CONF_SZAMLAZAS_HONAP)
+                        and sub.data.get(CONF_KOZMU) not in VALTOZO_OSSZEGU else None,
                         idenyes=(self.tar.felold(_hozzarendeles(fiok, most.date()), most.date(), fiok.szolgaltato, fiok.feluliras)
                                  .szabalyok.get("alapdij") or {}).get("honapok") if beallitas.fix_dijas(sub.data) else None,
                         szamla_dij=self._fix_szamla_dij(fiok, sub, tarolt) if beallitas.fix_dijas(sub.data) else None,

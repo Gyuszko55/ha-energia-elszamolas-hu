@@ -841,6 +841,10 @@ class AutoFiok:
     irszok: list[str] = field(default_factory=list)
     feladok: list[str] = field(default_factory=list)  # a szolgáltatója ismert feladói (keresés, melléklet nélküli értesítő)
     mero_nelkuli: bool = False  # 2.4.16: mérő nélküli (átalányos) fiók
+    # 2.9.1: hitel/lízing – a fiók szerződésszámai: a beírt (e-mailes megkülönböztető) és a rögzített értesítőkből
+    # tanult; két azonos szolgáltatós lízingfiók (két autó) így válik szét.
+    szerzodesek: set[str] = field(default_factory=set)
+    szerzodes_beirt: bool = False
 
     @classmethod
     def adatbol(cls, sid: str, nev: str, data: dict[str, Any], tarolt: dict[str, Any] | None, config_dir: Path,
@@ -851,13 +855,28 @@ class AutoFiok:
         merok |= {v for m in tarolt.get("merok") or [] for v in szamlak.mero_valtozatok(m.get("gyari_szam") or "")}
         pontok = dict(tarolt.get("meresi_pontok") or {})
         merok |= {szamlak.mero_azonosito(m) for v in pontok.values() for m in v or []}
+        beirt = {n for x in re.split(r"[,;]+", str(data.get("email_mero") or "")) if (n := szerzodes_kulcs(x))}
+        szerz: set[str] = set(beirt)
+        if not beirt and str(data.get("kozmu") or "") == "hitel":
+            szerz = {n for k in tarolt.get("szamlak") or {} if (n := szerzodes_kulcs(hitel_szerzodes_sorszambol(k)))}
         return cls(
             sid=sid, nev=nev, mappa=szamla_mappa_ut(config_dir, data.get("szamla_mappa")), kozmu=str(data.get("kozmu") or ""),
             szolgaltato=str(data.get("szolgaltato") or ""), arszabas=ARSZABASOK.get(str(data.get("dijszabas") or "")),
             merok={m for m in merok if m}, meresi_pontok=set(pontok), sorszamok=set(tarolt.get("szamlak") or {}),
             irszok=re.findall(r"\b\d{4}\b", str(data.get("email_irsz") or "")), feladok=list(feladok or []),
-            mero_nelkuli=mero_nelkuli_fiok(data),
+            mero_nelkuli=mero_nelkuli_fiok(data), szerzodesek=szerz, szerzodes_beirt=bool(beirt),
         )
+
+
+def szerzodes_kulcs(x: str | None) -> str:
+    """Szerződésszám összevetéshez: szóköz nélkül, nagybetűvel (a vezető nullák maradnak – a szerződésszám nem mérő)."""
+    return re.sub(r"\s+", "", str(x or "")).upper()
+
+
+def hitel_szerzodes_sorszambol(sorszam: str) -> str:
+    """A hitel-értesítő sorszámából („<szerződésszám>/<ÉÉÉÉ-HH-NN>”) a szerződésszám; más sorszámnál üres."""
+    m = re.fullmatch(r"(.+)/\d{4}-\d{2}-\d{2}", str(sorszam or ""))
+    return m.group(1) if m and not m.group(1).startswith("torleszto") else ""
 
 
 @dataclass
@@ -876,6 +895,7 @@ class SzamlaJel:
     kelte: str | None = None
     osszeg: int | None = None
     tipus: str = "melleklet"  # melleklet | ertesito
+    szerzodes: str = ""  # 2.9.1: hitel/lízing értesítő szerződésszáma
 
     @property
     def nev(self) -> str:
@@ -919,7 +939,8 @@ def ertesito_jel(adat: dict[str, Any], felado_szolg: set[str] | frozenset[str]) 
         return None
     kozmu, szolg, _ = FORRASOK[forras]
     return SzamlaJel(forras=forras, kozmu=kozmu, szolgaltatok=szolg, sorszam=str(adat.get("sorszam") or ""),
-                     kelte=adat.get("kelte"), osszeg=adat.get("osszeg"), tipus="ertesito")
+                     kelte=adat.get("kelte"), osszeg=adat.get("osszeg"), tipus="ertesito",
+                     szerzodes=szerzodes_kulcs(adat.get("szerzodes")))
 
 
 def tartalom_valasztas(jel: SzamlaJel, fiokok: list[AutoFiok]) -> tuple[list[AutoFiok], str]:
@@ -954,6 +975,19 @@ def tartalom_valasztas(jel: SzamlaJel, fiokok: list[AutoFiok]) -> tuple[list[Aut
             csalad = szabad
         elif csalad:
             ok = "mas_mero"
+    if len(csalad) > 1 and jel.szerzodes:
+        # 2.9.1: több azonos szolgáltatós hitel/lízing fiók – a szerződésszám dönt. A beírt szám erősebb a tanultnál
+        # (a tanult egy korábbi rossz besorolásból is jöhet); ha egyik fióké sem, az ismert szerződés nélküli fiók.
+        beirt = [f for f in csalad if f.szerzodes_beirt and jel.szerzodes in f.szerzodesek]
+        tanult = [f for f in csalad if not f.szerzodes_beirt and jel.szerzodes in f.szerzodesek]
+        if beirt:
+            csalad = beirt
+        elif len(tanult) == 1:
+            csalad = tanult
+        else:
+            ures = [f for f in csalad if not f.szerzodesek]
+            if len(ures) == 1 and not tanult:
+                csalad = ures
     if len(csalad) > 1 and jel.hely:
         irsz = [f for f in csalad if f.irszok and any(irsz_illeszkedik(f"Felhasználási hely: {jel.hely}", i) for i in f.irszok)]
         if irsz:
@@ -1095,6 +1129,7 @@ class _Kornyezet:
     felado_terkep: dict[str, set[str]]
     auto_feladok: list[str]
     szerkezet_kell: bool
+    targy: str = ""  # az épp feldolgozott levél tárgya (rövidítve) – a nem besorolható levelek listájához
 
 
 def felado_szolgaltatok(feladok: list[str], terkep: dict[str, set[str]]) -> set[str]:
@@ -1164,6 +1199,7 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
         return
     latott_most.add(kulcs)
     targy = str(fej.get("Subject") or "")
+    ctx.targy = re.sub(r"\s+", " ", targy).strip()[:90]  # 2.9.1: a nem besorolható levél azonosításához (panel)
     cimek = felado_cimek(str(fej.get("From") or ""))
     jeloltek = [s for s in ctx.szurok if s.illeszkedik(cimek, targy)]
     auto_jelolt = False
@@ -1237,12 +1273,12 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
     valasztott = fiok_valasztas(jeloltek, teljes_szoveg, egy_maradhat)
     if not valasztott:
         if ketes:
-            er.nem_besorolhato.append({"datum": datum, "ok": "több fiókhoz is illik" if len(set(ketes)) > 1 else "a mérő nem egyezik",
+            er.nem_besorolhato.append({"datum": datum, "targy": ctx.targy, "ok": "több fiókhoz is illik" if len(set(ketes)) > 1 else "a mérő nem egyezik",
                                        "fiokok": sorted(set(ketes))})
         elif jeloltek and (maradek or ertesito_szamla(torzs, datum)):
             ok = "több fiókhoz is illik" if len(jeloltek) > 1 else "a mérő / irányítószám nem egyezik"
             # Nem végleges (nem kerül a „látott” levelek közé): a beállítás javítása után újra próbáljuk.
-            er.nem_besorolhato.append({"datum": datum, "ok": ok, "fiokok": [j.nev for j in jeloltek]})
+            er.nem_besorolhato.append({"datum": datum, "targy": ctx.targy, "ok": ok, "fiokok": [j.nev for j in jeloltek]})
         else:
             er.latott[kulcs] = ma.isoformat()
         return
@@ -1272,7 +1308,7 @@ def _ment_elemek(fiok: Any, szamla_elemek: list[dict[str, Any]], ctx: _Kornyezet
     (sorszám a tárban vagy a mappában) kimarad. False: nincs érvényes számlamappa (nem besorolható)."""
     er, ismert = ctx.er, ctx.ismert
     if fiok.mappa is None:
-        er.nem_besorolhato.append({"datum": datum, "ok": f"{fiok.nev}: nincs (érvényes) számlamappa", "fiokok": [fiok.nev]})
+        er.nem_besorolhato.append({"datum": datum, "targy": ctx.targy, "ok": f"{fiok.nev}: nincs (érvényes) számlamappa", "fiokok": [fiok.nev]})
         return False
     # A levél számlái együtt döntenek (a PDF és az XML-párja ugyanazzal a sorszámmal jön).
     sorszamok = {e["sorszam"] for e in szamla_elemek if e["sorszam"]}

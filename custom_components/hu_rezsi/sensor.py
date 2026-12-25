@@ -52,6 +52,14 @@ def _utem_nev(honap: int | None) -> str | None:
     return None if not honap else UTEM_NEV.get(int(honap), f"{honap} havonta")
 
 
+def _utem_nap_nev(nap: int | None) -> str | None:
+    """2.9.1: napos számlázási ütem (üzemanyagkártya) – „hetente”, „kéthetente”, különben „kb. N naponta”."""
+    if not nap:
+        return None
+    n = int(nap)
+    return "hetente" if 6 <= n <= 8 else "kéthetente" if 13 <= n <= 16 else "havonta" if 28 <= n <= 32 else f"kb. {n} naponta"
+
+
 def _napelem_attr(a: FiokAllapot) -> dict[str, Any]:
     n = a.napelem
     return {
@@ -559,15 +567,15 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
         key="szolgaltato",
         translation_key="szolgaltato",
         ertek=lambda a: a.utem.get("szolgaltato"),
-        attr=lambda a: {"szamlazasi_utem": _utem_nev(a.utem.get("szamlazas_honap"))},
+        attr=lambda a: {"szamlazasi_utem": _utem_nev(a.utem.get("szamlazas_honap")) or _utem_nap_nev(a.utem.get("szamlazas_nap"))},
         elerheto=lambda a: a.utem is not None,
     ),
     FiokLeiras(
         key="szamlazasi_utem",
         translation_key="szamlazasi_utem",
-        ertek=lambda a: _utem_nev(a.utem.get("szamlazas_honap")),
-        attr=lambda a: {"honap": a.utem.get("szamlazas_honap")},
-        elerheto=lambda a: a.utem is not None and bool(a.utem.get("szamlazas_honap")),
+        ertek=lambda a: _utem_nev(a.utem.get("szamlazas_honap")) or _utem_nap_nev(a.utem.get("szamlazas_nap")),
+        attr=lambda a: {"honap": a.utem.get("szamlazas_honap"), **({"nap": a.utem["szamlazas_nap"]} if a.utem.get("szamlazas_nap") else {})},
+        elerheto=lambda a: a.utem is not None and bool(a.utem.get("szamlazas_honap") or a.utem.get("szamlazas_nap")),
     ),
     FiokLeiras(
         key="elszamolasi_ciklus",

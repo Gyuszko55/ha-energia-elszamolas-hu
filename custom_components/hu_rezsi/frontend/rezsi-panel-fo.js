@@ -1320,8 +1320,14 @@ class HuRezsiPanel extends HTMLElement {
       else if (p.hiba) allapot = `<span class="figyszoveg" title="${esc(p.hiba)}">${HIBA[p.hiba_tipus] || "hiba"}</span>${p.utolso_sikeres ? ` <span class="kicsi">(utoljára sikeres: ${ido(p.utolso_sikeres)})</span>` : ""}`;
       else if (!p.fiokok) allapot = `<span class="kicsi">még egy fiókhoz sincs bekötve</span>`;
       else if (!p.utolso_atnezes) allapot = `<span class="kicsi">hamarosan átnézem</span>`;
-      else allapot = `utoljára ${ido(p.utolso_atnezes)} · ${p.utolso_talalt ? `<b>${p.utolso_talalt} új számla</b>` : "nincs új számla"}${p.nem_besorolhato
-        ? ` · <span class="figyszoveg" title="${esc((p.talalatok || []).filter((t) => t.tipus === "nem_besorolhato").map((t) => `${t.datum}: ${t.ok} (${t.fiok})`).join("\n"))}">${p.nem_besorolhato} levelet nem tudtam fiókhoz rendelni</span>` : ""}`;
+      else {
+        // 2.9.1: a fiókhoz nem rendelt levelek lenyitható listában (telefonon is látszik, nem csak súgóbuborékban)
+        const nb = (p.talalatok || []).filter((t) => t.tipus === "nem_besorolhato");
+        allapot = `utoljára ${ido(p.utolso_atnezes)} · ${p.utolso_talalt ? `<b>${p.utolso_talalt} új számla</b>` : "nincs új számla"}${p.nem_besorolhato
+          ? ` · <details class="nembesorolt"><summary class="figyszoveg">${p.nem_besorolhato} levelet nem tudtam fiókhoz rendelni</summary><ul>${nb.map((t) =>
+            `<li>${esc(t.datum)}${t.targy ? ` · „${esc(t.targy)}”` : ""}<div class="kicsi">${esc(t.ok)}${t.fiok ? ` (${esc(t.fiok)})` : ""}</div></li>`).join("")}</ul>
+            <div class="kicsi">Ha több fiókhoz is illik: a fiók e-mailes beállításában add meg a megkülönböztetőt (mérő gyári száma, lízingnél a szerződésszám), majd „Átnézés most”. A levél nem vész el, a következő átnézéskor újra megpróbálom.</div></details>` : ""}`;
+      }
       const f = p.felderites;
       const fsz = f && !p.felderites_fut ? (f.hiba ? "" : `<div class="kicsi">Legutóbbi keresés (${ido(f.ido)}): az utolsó fél évben ${f.talalt || 0} számlát találtam${f.reszleges ? " (az időkorlát miatt nem minden levelet néztem át – a régebbiek kimaradhattak)" : ""}.</div>`) : "";
       const lista = (p.talalatok || []).filter((t) => t.tipus !== "nem_besorolhato").map((t) => `${t.datum} · ${t.fiok}: ${t.fajl || `${t.sorszam} (${t.osszeg} Ft, értesítő)`}`).join("\n");
@@ -1929,6 +1935,7 @@ class HuRezsiPanel extends HTMLElement {
     const elso = [esc(u.szolgaltato || "")];
     if (f.kozmu === "kozos") elso.push("havi előírás a közös képviselő kimutatása szerint (számla nincs)");
     else if (u.szamlazas_honap) elso.push(`${UTEM[u.szamlazas_honap] || u.szamlazas_honap + " havonta"} számláz`);
+    else if (u.szamlazas_nap) elso.push(`${u.szamlazas_nap >= 13 && u.szamlazas_nap <= 16 ? "kéthetente" : u.szamlazas_nap >= 6 && u.szamlazas_nap <= 8 ? "hetente" : `kb. ${u.szamlazas_nap} naponta`} számláz (a számlák szerint)`);
     if (f.elszamolas_mod) elso.push(ELSZ_MOD[f.elszamolas_mod]);
     if (!f.fix_dij) elso.push(`elszámolás ${UTEM[u.elszamolas_honap] || ""}`);
     sorok.push(elso.filter(Boolean).join(" · "));
@@ -5860,6 +5867,7 @@ const STILUS = `
     border: 1px solid var(--primary-color); background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .emailnyit.masodik { background: none; color: var(--primary-color); }
   .emailpf { display: flex; flex-direction: column; gap: 2px; }
+  .nembesorolt { display: inline; } .nembesorolt[open] { display: block; margin: 4px 0; } .nembesorolt summary { cursor: pointer; display: inline; } .nembesorolt ul { margin: 4px 0 4px 18px; padding: 0; } .nembesorolt li { margin: 2px 0; }
   .emailgombok { display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .emailfut { display: inline-flex; align-items: center; gap: 6px; color: var(--primary-color); }
   .porgo { width: 14px; height: 14px; border: 2px solid var(--divider-color); border-top-color: var(--primary-color); border-radius: 50%;

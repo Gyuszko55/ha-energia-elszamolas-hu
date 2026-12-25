@@ -1,5 +1,19 @@
 # Változások
 
+## Rezsikövető 2.9.1 – 2026-12-25
+
+- **Javítás – üzemanyagkártya** (#9): a kéthetente érkező számlákhoz (DKV) a fiók havi ütemmel számolt. A számlák
+  mind bekerültek, de a kártya csak a hónap utolsó számláját mutatta kiállítottként, a következőt egy hónappal
+  későbbre és 0 Ft-tal várta. Mostantól az üzemanyag fiók ütemét a számlák tényleges időköze adja napokban
+  (hetente, kéthetente, …; a beállításokban nincs számlázási gyakoriság), a várható összeg az utolsó (legfeljebb)
+  három számla átlaga, becslésként jelölve; tankolás nélküli hetek után sem jelez késést.
+- **Javítás – két hitel/lízing fiók ugyanattól a lízingcégtől** (#9): a törlesztő-értesítők mostantól a
+  szerződésszám szerint kerülnek a fiókokba. A fiók e-mailes beállításában (Haladó) a „Mérő gyári száma vagy
+  szerződésszám” mezőbe írt szám dönt; ennek híján a fiókba már rögzített értesítők szerződésszáma. Korábban mindkét
+  szerződés értesítője ugyanabba a fiókba került.
+- **Panel – fiókhoz nem rendelt levelek:** a „N levelet nem tudtam fiókhoz rendelni” felirat lenyitható: dátum, a
+  levél tárgya, az ok és a szóba jöhető fiókok (eddig csak egérrel fölé állva, súgóbuborékban látszott).
+
 ## Rezsikövető 2.9.0 – 2026-12-25
 
 - **Új fióktípus: Üzemanyagkártya (havi gyűjtőszámla)** (#9). Mérő és havidíj nélküli fiók, változó összegű számlákkal:

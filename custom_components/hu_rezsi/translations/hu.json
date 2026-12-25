@@ -174,13 +174,13 @@
               "data": {
                 "email_feladok": "Feladó (cím vagy domain)",
                 "email_targy": "Tárgyban szereplő szó (opcionális)",
-                "email_mero": "Mérő gyári száma (opcionális)",
+                "email_mero": "Mérő gyári száma vagy szerződésszám (opcionális)",
                 "email_irsz": "Felhasználási hely irányítószáma (opcionális)"
               },
               "data_description": {
                 "email_feladok": "Vesszővel több is megadható, pl. „mvmee.hu, partner@gmail.com” (ha valaki továbbítja a számlát). A domain az aldomainjeit is jelenti. A lakossági villanyszámlát az MVM Next küldi (mvmee.hu) akkor is, ha az elosztó pl. MVM Démász vagy E.ON.",
                 "email_targy": "Csak az ezt tartalmazó tárgyú levelek (kis- és nagybetű mindegy), pl. „villanyszámla”.",
-                "email_mero": "Ha ugyanattól a feladótól több fiók számlája is jön: annak a levélnek a számlája tartozik ide, amelynek PDF-jében (vagy szövegében) ez a gyári szám szerepel.",
+                "email_mero": "Ha ugyanattól a feladótól több fiók számlája is jön: annak a levélnek a számlája tartozik ide, amelynek PDF-jében (vagy szövegében) ez a gyári szám szerepel. Hitelnél, lízingnél a szerződésszám (pl. két autó két lízingfiókja); több szám vesszővel.",
                 "email_irsz": "Ugyanerre: a számlán szereplő felhasználási hely irányítószáma (pl. ha két ingatlan villanyszámlája jön ugyanonnan)."
               }
             }

@@ -310,3 +310,80 @@ def test_fix_dij_nem_tanul_uzemanyagnal(monkeypatch):
     sub.data = {const.CONF_KOZMU: "uzemanyag", const.CONF_SZAMLAZAS_HONAP: "1"}
     assert k._fix_dij_tanul("S", sub, tarolt) is False and not uzenet
     assert k._sajat_dij_mezok(sub) == []
+
+
+# --------------------------------------------------------------------------------------------- 2.9.1: kéthetes ütem
+
+
+def ketheti_level(mid, kelte, sorszam, datum, dok) -> bytes:
+    x = cii(sorszam=sorszam, kelte=kelte, tetelek=tetel(1, kelte, "20.00", "15750.00"))
+    z = zipel([(f"1234567890_{datum}_E-SUMMARY_{dok}-000.pdf", pdf()), (f"1234567890_{datum}_HU_E-INVOICE_{dok}-001.pdf", pdf(x))])
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"], m["Message-ID"] = "DKV <dduvmail01@datev.dkv-mobility.com>", "v@example.com", f"e-számla kelte: {datum}", mid
+    m["Date"] = "Sat, 19 Dec 2026 14:52:00 +0100"
+    m.set_content("x")
+    m.add_attachment(z, maintype="application", subtype="zip", filename=f"1234567890_{datum}.ZIP")
+    return m.as_bytes()
+
+
+def test_ket_szamla_egy_honapban_mind_bekerul(tmp_path):
+    """#9: a DKV kéthetente számláz – egy hónap mindkét számlája mentődik és rögzül."""
+    from szamla_import import rogzit
+
+    imap = HamisImap({OSSZES: {b"1": ketheti_level("<a@x>", "20261201", "26/000000001/996", "01.12.2026", "26-111"),
+                               b"2": ketheti_level("<b@x>", "20261215", "26/000000002/996", "15.12.2026", "26-222")}}, GMAIL_LIST)
+    dkv = _auto("DKV", "uzemanyag", "dkv", mappa=tmp_path / "DKV", feladok=("dkv-mobility.com",))
+    es.atnez(_pf(), [], set(), {}, MA, gyar=lambda pf: imap, auto=[dkv], felado_terkep={"dkv-mobility.com": {"dkv"}})
+    fajlok = sorted((tmp_path / "DKV").iterdir())
+    assert len(fajlok) == 2
+    t: dict = {}
+    assert rogzit(t, [szamlak.beolvas_fajl(f) for f in fajlok]).szamlak == ["26/000000001/996", "26/000000002/996"]
+
+
+def _kelte_tarolt(*keltek, osszeg="40005"):
+    return {"szamlak": {f"S{i}": {"kelte": k, "osszeg": osszeg, "szamlaertek": osszeg, "tipus": "egyeb"} for i, k in enumerate(keltek)}}
+
+
+def test_valtozo_utem_napokban():
+    from szamla_import import valtozo_utem
+
+    t = _kelte_tarolt("2026-11-03", "2026-11-17", "2026-12-01", "2026-12-15")
+    assert valtozo_utem(t) == (14, Decimal("40005"))
+    assert valtozo_utem(_kelte_tarolt("2026-12-15")) == (None, Decimal("40005"))  # egy számlánál még nincs ütem
+    assert valtozo_utem({"szamlak": {}}) == (None, None)
+    assert valtozo_utem(_kelte_tarolt("2026-12-01", "2026-12-03"))[0] == 7  # alsó korlát
+    assert valtozo_utem(_kelte_tarolt("2026-01-01", "2026-12-01"))[0] == 92  # felső korlát
+
+
+def test_esedekes_ketheti_utem():
+    from szamla_import import esedekes
+
+    t = _kelte_tarolt("2026-12-01", "2026-12-15")
+    e = esedekes(t, date(2026, 12, 20), None, Decimal("40005"), idokoz_nap=14)
+    # a következő számla a legutóbbi + 14 nap, és a hónap mindkét számlája az e havi kiállítottak közt
+    assert e["kovetkezo_datum"] == date(2026, 12, 29) and e["idokoz_nap"] == 14 and not e["elmaradt"]
+    assert e["e_havi_kiallitott"] == 80010 and len(e["e_havi_szamlak"]) == 2 and e["e_havi_varhato"] == 40005
+    # tankolás nélküli hetek: nem „késik”, a következő ütem napja jön
+    e2 = esedekes(t, date(2027, 2, 10), None, Decimal("40005"), idokoz_nap=14)
+    assert e2["kovetkezo_datum"] == date(2027, 2, 23) and not e2["elmaradt"]
+    # havi ütemnél (régi viselkedés) változatlan
+    assert esedekes(t, date(2026, 12, 20), 1, Decimal("40005"))["kovetkezo_datum"] == date(2027, 1, 15)
+
+
+def test_utem_nev_napokban():
+    from custom_components.hu_rezsi import sensor
+
+    assert [sensor._utem_nap_nev(n) for n in (7, 14, 30, 21, None)] == ["hetente", "kéthetente", "havonta", "kb. 21 naponta", None]
+
+
+def test_fejlec_kovetkezo_idoszak_napos_utemmel():
+    from custom_components.hu_rezsi import fejlec
+
+    f = {"fix_dij": True, "kozmu": "uzemanyag", "esedekes": {"kovetkezo_datum": "2026-12-29", "kovetkezo_osszeg": 40005},
+         "utem": {"szamlazas_nap": 14}}
+    sz = {"S1": {"kelte": "2026-12-15", "osszeg": "40005", "idoszak": ["2026-12-01", "2026-12-14"], "tipus": "egyeb"}}
+    k = fejlec.kovetkezo_szamla(f, sz, date(2026, 12, 20))
+    # a következő időszak két hét (nem egy hónap), és becslés (nem „pontos” fix díj)
+    assert (k["tol"], k["ig"], k["fizetendo"], k["cimke"]) == ("2026-12-15", "2026-12-28", 40005, "becsult")
+    f["utem"] = {"szamlazas_honap": 1}
+    assert fejlec.kovetkezo_szamla(f, sz, date(2026, 12, 20))["ig"] == "2027-01-14"  # havi fix díjnál változatlan

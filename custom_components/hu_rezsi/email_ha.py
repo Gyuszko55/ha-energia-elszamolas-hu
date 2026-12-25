@@ -34,6 +34,7 @@ from types import MappingProxyType
 
 from .const import (
     CONF_EMAIL_AUTO,
+    VALTOZO_OSSZEGU,
     CONF_EMAIL_CIM,
     CONF_EMAIL_FELADOK,
     CONF_EMAIL_KUKA,
@@ -462,7 +463,8 @@ class EmailFigyelo:
             {"datum": x["datum"], "fiok": x["fiok_nev"], "sorszam": x["adat"]["sorszam"], "osszeg": x["adat"]["osszeg"],
              "tipus": "ertesito"} for x in rogzitett
         ] + [
-            {"datum": x["datum"], "fiok": ", ".join(x["fiokok"]), "ok": x["ok"], "tipus": "nem_besorolhato"}
+            {"datum": x["datum"], "fiok": ", ".join(x["fiokok"]), "ok": x["ok"], "tipus": "nem_besorolhato",
+             **({"targy": x["targy"]} if x.get("targy") else {})}
             for x in er.nem_besorolhato
         ]
         uj = len(er.mentett) + len(rogzitett)
@@ -649,7 +651,7 @@ class EmailFigyelo:
                 nev = (tar.szolgaltatok.get(szolg) or {}).get("nev", szolg)
                 fiok = ConfigSubentry(data=MappingProxyType({
                     CONF_KOZMU: a["kozmu"], CONF_SZOLGALTATO: szolg, "dijszabas": EGY_GOMBOS[a["kozmu"]], "dijszabas_tol": "2000-01-01",
-                    "szamlazas_honap": "1", CONF_SZAMLA_MAPPA: alap_mappa(self.hass, nev), CONF_EMAIL_POSTAFIOKOK: [a["pf"]], CONF_EMAIL_AUTO: True,
+                    **({} if a["kozmu"] in VALTOZO_OSSZEGU else {"szamlazas_honap": "1"}), CONF_SZAMLA_MAPPA: alap_mappa(self.hass, nev), CONF_EMAIL_POSTAFIOKOK: [a["pf"]], CONF_EMAIL_AUTO: True,
                 }), subentry_type=FIOK, title=nev, unique_id=None)
                 h["ajanlatok"] = [x for x in h["ajanlatok"] if x is not a]
                 self._uzenet(f"Új fiók: „{nev}”. {es.FORRAS_ALANY.get(a.get('forras'), 'A számlák')} mostantól e-mailből jönnek ide.")

@@ -174,13 +174,13 @@
               "data": {
                 "email_feladok": "Sender (address or domain)",
                 "email_targy": "Word in the subject (optional)",
-                "email_mero": "Meter serial number (optional)",
+                "email_mero": "Meter serial or contract number (optional)",
                 "email_irsz": "Postal code of the supply point (optional)"
               },
               "data_description": {
                 "email_feladok": "Comma-separated, e.g. \"mvmee.hu, partner@gmail.com\". A domain includes its subdomains. Household electricity bills are sent by MVM Next (mvmee.hu) even in the MVM Démász or E.ON area.",
                 "email_targy": "Only messages whose subject contains this (case-insensitive).",
-                "email_mero": "If bills for several accounts come from the same sender: a message belongs here if this serial number appears in its PDF (or text).",
+                "email_mero": "If bills for several accounts come from the same sender: a message belongs here if this serial number appears in its PDF (or text). For loans and leases the contract number (e.g. two cars, two lease accounts); separate several with commas.",
                 "email_irsz": "Same purpose: the postal code of the supply point on the bill."
               }
             }

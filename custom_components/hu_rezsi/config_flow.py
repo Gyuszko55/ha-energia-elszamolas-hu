@@ -74,6 +74,7 @@ from .const import (
     CONF_SZAMLA_MEROK,
     DIJNET_MINTA,
     FIX_DIJAS,
+    VALTOZO_OSSZEGU,
     CONF_DIJSZABAS,
     CONF_DIJSZABAS_TOL,
     CONF_FORRAS,
@@ -522,9 +523,10 @@ class FiokFlow(ConfigSubentryFlow):
         dn = await self.hass.async_add_executor_job(dijnet.szolgaltatok, Path(self.hass.config.config_dir), DIJNET_MINTA)
         if dn:
             mezok[vol.Optional(CONF_DIJNET, **self._javasolt(CONF_DIJNET))] = SelectSelector(SelectSelectorConfig(options=dn, custom_value=True))
-        mezok[vol.Optional(CONF_SZAMLAZAS_HONAP, **({"description": {"suggested_value": str(self._adat[CONF_SZAMLAZAS_HONAP])}} if self._adat.get(CONF_SZAMLAZAS_HONAP) else {}))] = SelectSelector(
-            SelectSelectorConfig(options=["1", "2", "3", "4", "6", "12"], translation_key="szamlazas_honap")
-        )
+        if self._adat.get(CONF_KOZMU) not in VALTOZO_OSSZEGU:  # 2.9.1: üzemanyagkártya – az ütem a számlákból (napokban)
+            mezok[vol.Optional(CONF_SZAMLAZAS_HONAP, **({"description": {"suggested_value": str(self._adat[CONF_SZAMLAZAS_HONAP])}} if self._adat.get(CONF_SZAMLAZAS_HONAP) else {}))] = SelectSelector(
+                SelectSelectorConfig(options=["1", "2", "3", "4", "6", "12"], translation_key="szamlazas_honap")
+            )
         if not fix_dijas(self._adat):
             mezok[vol.Optional(CONF_ELSZAMOLAS_HONAP, **({"description": {"suggested_value": str(self._adat[CONF_ELSZAMOLAS_HONAP])}} if self._adat.get(CONF_ELSZAMOLAS_HONAP) else {}))] = SelectSelector(
                 SelectSelectorConfig(options=["6", "12"], translation_key="elszamolas_honap")

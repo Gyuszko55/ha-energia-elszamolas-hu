@@ -172,3 +172,60 @@ def test_ket_azonos_napon_kelt_kezi_eloiras(monkeypatch):
     assert len(tarolt["szamlak"]) == 2
     k._fix_szamla_dij(k.motor_fiok("S"), sub, tarolt)  # nem dob hibát
     assert k._fix_dij_tanul("S", sub, tarolt) is False  # eltérő összeg: nincs egyértelmű havi törlesztő
+
+
+# --------------------------------------------------------------------------------------------- 2.9.1: két lízingfiók
+
+
+def _lizing_level(szerz, osszeg, mid, datum="Sun, 20 Dec 2026 08:00:00 +0100"):
+    return level("Euroleasing <ugyfelszolgalat@euroleasing.hu>", "Fizetési értesítő", mid,
+                 szoveg=EUROLEASING.replace("FV/2025/0001", szerz).replace("177.424", osszeg), datum=datum)
+
+
+def _ket_lizing(tmp_path, a_data=None, b_data=None, a_tarolt=None, b_tarolt=None):
+    a = es.AutoFiok.adatbol("A", "Lízing autó 1", {"kozmu": "hitel", "szolgaltato": "euroleasing", "szamla_mappa": "A", **(a_data or {})},
+                            a_tarolt, tmp_path, feladok=["euroleasing.hu"])
+    b = es.AutoFiok.adatbol("B", "Lízing autó 2", {"kozmu": "hitel", "szolgaltato": "euroleasing", "szamla_mappa": "B", **(b_data or {})},
+                            b_tarolt, tmp_path, feladok=["euroleasing.hu"])
+    return [a, b]
+
+
+def _atnez(tmp_path, fiokok, *levelek):
+    imap = HamisImap({OSSZES: {str(i + 1).encode(): l for i, l in enumerate(levelek)}}, GMAIL_LIST)
+    return es.atnez(_pf(), [], set(), {}, MA, gyar=lambda pf: imap, auto=fiokok, felado_terkep={"euroleasing.hu": {"euroleasing"}})
+
+
+def test_ket_lizingfiok_beirt_szerzodesszam_szerint(tmp_path):
+    """#9: két autó, két lízingfiók ugyanattól a lízingcégtől – a fiók e-mailes beállításában megadott szerződésszám dönt."""
+    fiokok = _ket_lizing(tmp_path, {"email_mero": "FV/2025/0001"}, {"email_mero": "fv/2026/0002"})
+    er = _atnez(tmp_path, fiokok, _lizing_level("FV/2025/0001", "177.424", "<a@x>"), _lizing_level("FV/2026/0002", "60.480", "<b@x>"))
+    assert sorted((x["fiok"], x["adat"]["osszeg"]) for x in er.ertesitok) == [("A", 177424), ("B", 60480)]
+    assert er.nem_besorolhato == []
+
+
+def test_ket_lizingfiok_tanult_szerzodesszam_szerint(tmp_path):
+    """Beírt szám nélkül: a már rögzített értesítők szerződésszáma; az új szerződés a még üres fiókba."""
+    fiokok = _ket_lizing(tmp_path, a_tarolt={"szamlak": {"FV/2025/0001/2026-12-08": {}}})
+    er = _atnez(tmp_path, fiokok, _lizing_level("FV/2025/0001", "177.424", "<a@x>"), _lizing_level("FV/2026/0002", "60.480", "<b@x>"))
+    assert sorted((x["fiok"], x["adat"]["osszeg"]) for x in er.ertesitok) == [("A", 177424), ("B", 60480)]
+
+
+def test_beirt_szam_erosebb_a_rossz_tanultnal(tmp_path):
+    """Korábban rossz fiókba került értesítő (a 2. autóé az 1. autó fiókjában): a beírt szerződésszám felülírja."""
+    fiokok = _ket_lizing(tmp_path, {"email_mero": "FV/2025/0001"}, {"email_mero": "FV/2026/0002"},
+                         a_tarolt={"szamlak": {"FV/2025/0001/2026-12-08": {}, "FV/2026/0002/2026-12-10": {}}})
+    er = _atnez(tmp_path, fiokok, _lizing_level("FV/2026/0002", "60.480", "<b@x>"))
+    assert [(x["fiok"], x["adat"]["osszeg"]) for x in er.ertesitok] == [("B", 60480)]
+
+
+def test_ket_lizingfiok_szam_nelkul_nem_besorolhato_targgyal(tmp_path):
+    """Semmi megkülönböztető: nem dönt helyettünk, a levél a panelen a tárgyával listázva (újrapróba a beállítás után)."""
+    er = _atnez(tmp_path, _ket_lizing(tmp_path), _lizing_level("FV/2025/0001", "177.424", "<a@x>"))
+    assert er.ertesitok == []
+    assert [(x["ok"], x["targy"]) for x in er.nem_besorolhato] == [("több fiókhoz is illik", "Fizetési értesítő")]
+
+
+def test_szerzodes_sorszambol():
+    assert es.hitel_szerzodes_sorszambol("FV/2025/0001/2027-01-08") == "FV/2025/0001"
+    assert es.hitel_szerzodes_sorszambol("torleszto/2027-01-08") == ""
+    assert es.hitel_szerzodes_sorszambol("700000000123") == ""
