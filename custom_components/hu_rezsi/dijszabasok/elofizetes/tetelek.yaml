@@ -1,0 +1,20 @@
+azonosito: elofizetes/tetelek
+nev: "Előfizetések és biztosítások – tételek szerint"
+kozmu: elofizetes
+egyseg: db
+# 07b: a fióknak nincs saját díja: az összegek a tételekből jönnek (tételenként összeg, gyakoriság, esedékesség,
+# fizetési mód). Ez a sablon csak azért van, mert minden fióknak kell díjszabás (a díjmotor ezt is betölti).
+verziok:
+  - ervenyes_tol: 2000-01-01
+    forras: "Sablon – az összegek a tételekből"
+    ellenorzes:
+      allapot: sablon
+      datum: 2026-12-25
+      mivel: "sablon – a tételeket a felhasználó adja meg"
+    szabalyok:
+      keret: {tipus: nincs}
+      alapdij:
+        mod: honaponkent
+    dijak:
+      alap:
+        alapdij_ho: 0

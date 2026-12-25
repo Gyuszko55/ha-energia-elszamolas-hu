@@ -15,7 +15,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.components import persistent_notification
 
 from .beallitas import kategoria as fiok_kategoria
-from .const import CONF_KATEGORIA, DOMAIN, PLATFORMS
+from .const import CONF_KATEGORIA, DOMAIN, PLATFORMS, TETEL
 from .d_arak import DArak
 from .koordinator import RezsiKoordinator
 from . import eszkoznev, hatarido_ertesites, mentes_ha, panel_beallitas
@@ -110,6 +110,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> boo
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await regisztral_panel(hass)  # „Rezsikövető” oldalsáv-menüpont (egyszer)
     lenyomat = _lenyomat(entry)
+    koord.tetel_lenyomat = _tetel_lenyomat(entry)
 
     async def _ujratolt(hass: HomeAssistant, entry: RezsiConfigEntry) -> None:
         # Csak az otthon beállításai (options: fűtés, hőmérséklet az indítókártyához) változtak: nem kell újraszámolni,
@@ -118,6 +119,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> boo
         if _lenyomat(entry) != lenyomat and not getattr(koord, "ujratoltes", False):
             koord.ujratoltes = True
             await hass.config_entries.async_reload(entry.entry_id)
+        elif (tl := _tetel_lenyomat(entry)) != koord.tetel_lenyomat:
+            # 07b: egy előfizetéses tétel változása nem tölti újra az otthont, csak újraszámol (a tételeknek nincs entitása).
+            koord.tetel_lenyomat = tl
+            await koord.async_request_refresh()
 
     entry.async_on_unload(entry.add_update_listener(_ujratolt))
     # Több háztartásnál a fiókok eszközneve elé a háztartás neve kerül; egy új (vagy átnevezett) háztartás
@@ -129,7 +134,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> boo
 def _lenyomat(entry: RezsiConfigEntry) -> tuple:
     """Ami a számolást érinti: név, adatok, alárendelt bejegyzések (fiókok, szigetüzem) – az options nem."""
     return (entry.title, dict(entry.data),
-            {sid: (s.subentry_type, s.title, {k: v for k, v in s.data.items() if k != "oauth_refresh_token"}) for sid, s in entry.subentries.items()})
+            {sid: (s.subentry_type, s.title, {k: v for k, v in s.data.items() if k != "oauth_refresh_token"}) for sid, s in entry.subentries.items()
+             if s.subentry_type != TETEL})
+
+
+def _tetel_lenyomat(entry: RezsiConfigEntry) -> dict:
+    """07b: az előfizetéses tételek – ezek változása elég egy újraszámoláshoz (nem kell újratöltés)."""
+    return {sid: (s.title, dict(s.data)) for sid, s in entry.subentries.items() if s.subentry_type == TETEL}
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> bool:

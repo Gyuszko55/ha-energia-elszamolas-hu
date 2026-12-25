@@ -17,7 +17,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .beallitas import fix_dijas, kategoria as fiok_kategoria, reszszamlas
+from .beallitas import fix_dijas, kategoria as fiok_kategoria, reszszamlas, tetelekbol
 from .const import CONF_DIJSZABAS, CONF_FORRAS, CONF_KERET_AKTIV, CONF_KOZMU, CONF_NAPELEM, CONF_SZAMLA_MAPPA, DOMAIN, PENZNEM
 from .koordinator import FiokAllapot, RezsiKoordinator
 from .modell import szelet_dict
@@ -45,6 +45,9 @@ FIX_KULCSOK = {
     "koltseg_eddig", "koltseg_varhato", "utolso_szamla", "eves_szamlaosszeg", "kovetkezo_szamla", "utolso_lezart",
     "szolgaltato", "szamlazasi_utem",
 }
+# 07b: tételes (előfizetéses) fióknál csak ezek – a tétel_* kulcsok csak itt
+TETEL_SAJAT = {"tetel_havi", "tetel_eves", "tetel_e_havi"}
+TETEL_KULCSOK = TETEL_SAJAT | {"utolso_szamla", "eves_szamlaosszeg", "kovetkezo_szamla", "szolgaltato"}
 UTEM_NEV = {1: "havonta", 2: "kéthavonta", 3: "negyedévente", 4: "négyhavonta", 6: "félévente", 12: "évente"}
 
 
@@ -306,7 +309,53 @@ def _ablak_leiras(ora: int) -> FiokLeiras:
     )
 
 
+def _tetel_rovid(t: dict[str, Any]) -> dict[str, Any]:
+    return {"nev": t["nev"], "szolgaltato": t["szolgaltato"], "osszeg": t["osszeg_ft"], "gyakorisag": t["gyakorisag"],
+            "fizetesi_mod": t["fizetesi_mod"], "kovetkezo": t["kovetkezo_datum"]}
+
+
+def _tetel_e_havi_attr(a: FiokAllapot) -> dict[str, Any]:
+    e = [t for t in a.tetelek if t["e_havi"]]
+    return {
+        "fizetve": sum(t["osszeg_ft"] for t in e if t["fizetve"]),
+        "fizetendo": sum(t["osszeg_ft"] for t in e if not t["fizetve"]),
+        "lejart": sum(t["osszeg_ft"] for t in e if t["lejart"]),
+        "tetelek": [{"nev": t["nev"], "osszeg": t["osszeg_ft"], "esedekes": t["esedekes_datum"], "fizetve": t["fizetve"]} for t in e],
+    }
+
+
 FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
+    # 07b: tételes fiók – a tételek havi átlaga, éves összege és az e havi esedékes tételek
+    FiokLeiras(
+        key="tetel_havi",
+        translation_key="tetel_havi",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement=PENZNEM,
+        suggested_display_precision=0,
+        ertek=lambda a: sum(t["havi_ft"] for t in a.tetelek),
+        attr=lambda a: {"tetelek_szama": len(a.tetelek), "tetelek": [_tetel_rovid(t) for t in a.tetelek]},
+        elerheto=lambda a: a.tetelek is not None,
+    ),
+    FiokLeiras(
+        key="tetel_eves",
+        translation_key="tetel_eves",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement=PENZNEM,
+        suggested_display_precision=0,
+        ertek=lambda a: sum(t["eves_ft"] for t in a.tetelek),
+        attr=lambda a: {"tetelek_szama": len(a.tetelek)},
+        elerheto=lambda a: a.tetelek is not None,
+    ),
+    FiokLeiras(
+        key="tetel_e_havi",
+        translation_key="tetel_e_havi",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement=PENZNEM,
+        suggested_display_precision=0,
+        ertek=lambda a: sum(t["osszeg_ft"] for t in a.tetelek if t["e_havi"]),
+        attr=_tetel_e_havi_attr,
+        elerheto=lambda a: a.tetelek is not None,
+    ),
     FiokLeiras(
         key="koltseg_eddig",
         translation_key="koltseg_eddig",
@@ -648,7 +697,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 (ArgorbeSzenzor if leiras.key in ARGORBE_KULCSOK else FiokSzenzor)(
                     koord, entry, sid, fiok_eszkoznev(hass, entry, sub.title), leiras)
                 for leiras in FIOK_LEIRASOK
-                if (leiras.key != "hatralevo_keret" or keret)
+                if ((leiras.key in TETEL_KULCSOK) if tetelekbol(sub.data) else (
+                leiras.key not in TETEL_SAJAT
+                and (leiras.key != "hatralevo_keret" or keret)
                 and (leiras.key != "d_kulonbseg" or sub.data.get(CONF_DIJSZABAS) == "villany/a1")
                 and (leiras.key != "tarifa_ajanlo" or (sub.data.get(CONF_DIJSZABAS) in ("villany/a1", "villany/a2")
                                                       and sub.data.get(CONF_FORRAS) and sub.data.get(CONF_NAPELEM, "nincs") == "nincs"))
@@ -657,7 +708,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 and (leiras.key not in EGYENLEG_KULCSOK | {"atalany_havi"} or reszszamlas(sub.data))
                 and (leiras.key not in NAPELEM_KULCSOK or sub.data.get(CONF_NAPELEM, "nincs") != "nincs")
                 and (leiras.key not in SZAMLA_KULCSOK or sub.data.get(CONF_SZAMLA_MAPPA))
-                and (not fix_dijas(sub.data) or leiras.key in FIX_KULCSOK)
+                and (not fix_dijas(sub.data) or leiras.key in FIX_KULCSOK)))
             ],
             config_subentry_id=sid,
         )

@@ -29,7 +29,8 @@ _LOGGER = logging.getLogger(__name__)
 
 TAROLO_KULCS = f"{DOMAIN}.ai_tajekoztato"
 KOZMU_NEV = {"villany": "villany", "gaz": "gáz", "viz": "víz és csatorna", "tavho": "távhő", "hulladek": "szemétszállítás",
-             "kozos": "közös költség", "tavkozles": "internet/TV/telefon", "hitel": "hitel/lízing törlesztő", "uzemanyag": "üzemanyagkártya"}
+             "kozos": "közös költség", "tavkozles": "internet/TV/telefon", "hitel": "hitel/lízing törlesztő", "uzemanyag": "üzemanyagkártya",
+             "elofizetes": "előfizetések és biztosítások"}
 
 UTASITAS = """Egy magyar háztartás rezsiszámláiról kérek rövid tájékoztatót, MAGYARUL, közérthetően, tegező formában
 (a család olvassa a telefonján). Csak a lenti JSON adataiból dolgozz: ne találj ki számot, dátumot vagy szolgáltatót, és

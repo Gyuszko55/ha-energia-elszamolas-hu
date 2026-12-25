@@ -64,6 +64,7 @@ from .const import (
     DOMAIN,
     EGYSEG,
     FIOK,
+    TETEL,
     FRISSITES_PERC,
     LEZARAS_KESLELTETES_ORA,
 )
@@ -83,6 +84,7 @@ from .szamla_import import (
     szamlazasi_eltolas, ujraertekel, sajat_ertek, kezi_idoszak_potlas, automatikus_rendezes, storno_parositas, valtozo_utem,
 )
 from . import fizetes, kifogas, kimutatas, sziget_ha
+from . import elofizetes
 from . import reszszamla_ha
 from .modell import kovetkezo_idopont, szenzor_ertek, frissitesi_perc, FORRAS_PROBAK
 from .motor.kovetkezo_szamla import diktalas_szerint_szamlaz, kovetkezo_szamla_idoszak
@@ -192,6 +194,7 @@ class FiokAllapot:
     szamla_allasok: list[dict[str, Any]] | None = None  # átalányszámlákból: az előző állás + a számlázott mennyiség (tájékoztató)
     # A folyószámla túlfizetése a várható számlákba beszámítva: {turfizetes, levonva, marad} (Ft).
     beszamitas: dict[str, Any] | None = None
+    tetelek: list[dict[str, Any]] | None = None  # 07b: tételes fióknál a tételek (elofizetes.tetel_lista)
     uton_szamlak: list[dict[str, Any]] | None = None  # lezárt időszak, amelyre még nem jött számla (becsült összeggel)  # gáz: éves kedvezményes keret és az év elejétől ténylegesen felhasznált
 
 
@@ -392,6 +395,36 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
 
     def fiokok(self) -> dict[str, ConfigSubentry]:
         return {sid: s for sid, s in self.config_entry.subentries.items() if s.subentry_type == FIOK}
+
+    def tetel_bejegyzesek(self, fiok_sid: str | None = None) -> dict[str, ConfigSubentry]:
+        """07b: előfizetéses fiók tételei (alárendelt bejegyzés, a `fiok` mező köti a fiókhoz); fiok_sid nélkül mind."""
+        return {sid: s for sid, s in self.config_entry.subentries.items()
+                if s.subentry_type == TETEL and (fiok_sid is None or s.data.get("fiok") == fiok_sid)}
+
+    def tetel_adatok(self, fiok_sid: str) -> list[dict[str, Any]]:
+        """A fiók tételei az elofizetes modul bemeneteként: {**adat, nev, sid}."""
+        return [{**s.data, "nev": s.title, "sid": sid} for sid, s in self.tetel_bejegyzesek(fiok_sid).items()]
+
+    def _tetel_fiok(self, sid: str, sub: ConfigSubentry, tarolt: dict[str, Any], most: datetime) -> tuple[FiokAllapot, bool]:
+        """07b: tételes fiók (előfizetések, biztosítások) – mérő, számlamappa és díjszámítás nélkül. A tételekből
+        esedékességenként számla készül (elofizetes.szinkron); a kártyás és a beszedéses tétel az esedékesség napján
+        fizetett (fizetes.allapot), az átutalásost kézzel kell fizetettnek jelölni."""
+        ma = most.date()
+        tet = self.tetel_adatok(sid)
+        valtozott = elofizetes.szinkron(tarolt, tet, ma)
+        allapotok = self._fizetes_nyers(sid)
+        es = elofizetes.esedekes(tet, tarolt, ma)
+        szl = tarolt.get("szamlak") or {}
+        eddig = {k: x for k, x in szl.items() if x.get("kelte", "") <= ma.isoformat()}
+        ev = [x for x in eddig.values() if x["kelte"] > (ma - timedelta(days=365)).isoformat() and x.get("tipus") != "storno"]
+        stat = {"eves_osszeg": int(sum(Decimal(str(x.get("osszeg") or 0)) for x in ev)), "eves_db": len(ev),
+                "kovetkezo_datum": (es or {}).get("kovetkezo_datum"), "kovetkezo_osszeg": (es or {}).get("kovetkezo_osszeg"),
+                "idokoz_nap": None, "figyelmeztetes": None}
+        szolg = sorted({t["szolgaltato"] for t in tet if t.get("szolgaltato")})
+        return FiokAllapot(
+            egyseg=EGYSEG[sub.data[CONF_KOZMU]], esedekes=es, szamla_stat=stat, utolso_szamla=_utolso_szamla({"szamlak": eddig}),
+            utem={"szolgaltato": ", ".join(szolg) or None}, tetelek=elofizetes.tetel_lista(tet, allapotok, ma),
+        ), valtozott
 
     def motor_fiok(self, subentry_id: str) -> Fiok:
         sub = self.fiokok()[subentry_id]
@@ -1014,6 +1047,16 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         for sid, sub in self.fiokok().items():
             tarolt = self.tarolo.fiok(sid)
             egyseg = EGYSEG[sub.data[CONF_KOZMU]]
+            if beallitas.tetelekbol(sub.data):  # 07b: tételes fiók – mérő, számlamappa és díjszámítás nélkül
+                try:
+                    allapot, lezart = self._tetel_fiok(sid, sub, tarolt, most)
+                    valtozott |= lezart
+                except Exception as err:  # noqa: BLE001 – egy hibás fiók ne vigye magával a többit
+                    _LOGGER.exception("%s: a tételes fiók nem számolható", sub.title)
+                    allapot = FiokAllapot(egyseg=egyseg, hiba=f"{type(err).__name__}: {err}")
+                kimenet[sid] = allapot
+                self.elonezet.pop(sid, None)
+                continue
             valtozott |= mero_szinkron(tarolt, dict(sub.data)) if tarolt["merok"] else False
             if not tarolt["merok"] or tarolt.get("kezdes_ujra"):
                 kesz = await self._kezdes(sub, tarolt, most)
@@ -1105,6 +1148,12 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         for sid in set(self.tarolo.adat["fiokok"]) - set(self.fiokok()):
             self.tarolo.torol_fiok(sid)  # törölt fiók adatai
             valtozott = True
+        # 07b: a törölt (vagy már nem tételes) fiók tételei is törlődnek – a fiók adataival az előállított számlák is mentek.
+        tetel_fiokok = {s for s, sub in self.fiokok().items() if beallitas.tetelekbol(sub.data)}
+        for tsid, t in self.tetel_bejegyzesek().items():
+            if t.data.get("fiok") not in tetel_fiokok:
+                _LOGGER.info("„%s” tétel törölve: a fiókja már nem létezik (vagy nem tételes)", t.title)
+                self.hass.config_entries.async_remove_subentry(self.config_entry, tsid)
         # Szigetüzemi rendszerek (kísérleti): külön, a fiókoktól függetlenül; hibájuk a fiókokat nem érinti.
         self.sziget_allapot = await sziget_ha.szamol_mind(self, most)
         self.reszszamla_allapot = await reszszamla_ha.szamol_mind(self, kimenet, most)

@@ -122,7 +122,7 @@ def _koordinator(monkeypatch, fiok_hiba):
         raise ValueError("hibás Díjnet-YAML")
 
     k.hass = SimpleNamespace(async_add_executor_job=futtat, config=SimpleNamespace(config_dir="/nincs"))
-    k.config_entry = SimpleNamespace(entry_id="E1")
+    k.config_entry = SimpleNamespace(entry_id="E1", subentries={})
     k.tarolo = SimpleNamespace(fiok=lambda sid: tarolok[sid], adat={"fiokok": dict(tarolok)}, ment=ment)
     k.fiokok = lambda: subok
     k.mappa_halasztva = True

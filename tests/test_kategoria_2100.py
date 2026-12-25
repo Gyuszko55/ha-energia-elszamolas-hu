@@ -26,7 +26,7 @@ MAPPA = Path(fioktipusok.__file__).parent
 
 @pytest.mark.parametrize("kozmu", fioktipusok.KOZMUVEK)
 def test_alapertelmezes_tipusonkent(kozmu):
-    vart = "egyeb" if kozmu in ("hitel", "uzemanyag") else "rezsi"
+    vart = "egyeb" if kozmu in ("hitel", "uzemanyag", "elofizetes") else "rezsi"
     assert beallitas.kategoria({"kozmu": kozmu}) == vart
 
 

@@ -5,6 +5,7 @@ PLATFORMS = ["sensor", "binary_sensor"]
 FIOK = "fiok"  # alárendelt bejegyzés (config subentry) típusa
 SZIGET = "sziget"  # szigetüzemi energiarendszer (kísérleti) – külön alárendelt típus, nem fiók
 RESZSZAMLA = "reszszamla"  # 2.7.0: fogyasztói részszámla – egy fiók almérője (fűtés, töltő…), nem fiók
+TETEL = "tetel"  # 07b: előfizetéses fiók tétele (Netflix, lakásbiztosítás…) – a `fiok` mező köti a fiókhoz, nem fiók
 POSTAFIOK = "postafiok"  # e-mail fiók (IMAP) a számlák beolvasásához – külön alárendelt típus, nem fiók
 
 # E-mail fiók (postafiók subentry) mezői. A jelszó a bejegyzés adataiban van (mint más integrációknál), de a

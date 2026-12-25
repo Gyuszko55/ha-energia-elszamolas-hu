@@ -21,7 +21,7 @@ def test_ismeretlen_kozmu_semleges(data):
 
 def test_fix_dijas_valtozatlan():
     for k in fioktipusok.KOZMUVEK:
-        assert beallitas.fix_dijas({"kozmu": k}) == (k in {"hulladek", "kozos", "tavkozles", "hitel", "uzemanyag"}), k
+        assert beallitas.fix_dijas({"kozmu": k}) == (k in {"hulladek", "kozos", "tavkozles", "hitel", "uzemanyag", "elofizetes"}), k
     assert beallitas.fix_dijas({"kozmu": "gaz", "dijszabas": "gaz/mero_nelkuli"}) is True
 
 

@@ -42,7 +42,7 @@ def utemezett_nap(kelte: date, nap: int) -> date:
 
 def allapot(sorszam: str, szamla: dict[str, Any], kezi: dict[str, Any] | None, dijnet: dict[str, dict] | None, ma: date,
             utalas_nap: int | None = None, sztornozva: bool = False) -> dict[str, Any]:
-    """{fizetve, datum, forras (kezi | dijnet | beszedes | utemezett | None), hatarido, nincs_fizetendo, lejart, osszeg,
+    """{fizetve, datum, forras (kezi | dijnet | beszedes | kartya | utemezett | None), hatarido, nincs_fizetendo, lejart, osszeg,
     utemezett (az állandó átutalás napja, ha van), sztornozva}. utalas_nap: a fiók állandó átutalásának napja (1–31).
     sztornozva: a számlát stornó érvénytelenítette – nincs fizetendő, nem lejárt (a helyette kiállítottat kell fizetni)."""
     osszeg = _dec(szamla.get("osszeg"))
@@ -63,6 +63,10 @@ def allapot(sorszam: str, szamla: dict[str, Any], kezi: dict[str, Any] | None, d
     fm = (szamla.get("fizetesi_mod") or "").lower()
     if not fizetve and forras is None and hatarido and fm.startswith(("beszed", "csoportos", "kompenz")) and date.fromisoformat(hatarido) <= ma:
         fizetve, datum, forras = True, hatarido, "beszedes"
+    # 07b: az előfizetéses fiók előállított tétele (bankkártyás terhelés, csoportos beszedés) az esedékesség napján
+    # magától fizetett; átutalásnál nincs automatika (kézzel kell jelölni).
+    if not fizetve and forras is None and szamla.get("auto_fizetes") and hatarido and date.fromisoformat(hatarido) <= ma:
+        fizetve, datum, forras = True, hatarido, "kartya" if fm.startswith("bankk") else "beszedes"
     utem = utemezett_nap(date.fromisoformat(str(szamla["kelte"])[:10]), int(utalas_nap)) if utalas_nap and szamla.get("kelte") and not nincs else None
     if utem is not None and not fizetve and forras is None and utem <= ma:
         fizetve, datum, forras = True, utem.isoformat(), "utemezett"

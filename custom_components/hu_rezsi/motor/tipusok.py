@@ -18,6 +18,7 @@ class Kozmu(StrEnum):
     HITEL = "hitel"  # 2.8.0: hitel, lízing – havi törlesztő (előírás), mérő és fogyasztás nélkül
     UZEMANYAG = "uzemanyag"  # 2.9.0: üzemanyagkártya – változó összegű havi gyűjtőszámla, mérő nélkül
     TAVHO = "tavho"  # távhő: mért melegvíz (m³) + fűtési alapdíj és hődíj-átalány havi tételként
+    ELOFIZETES = "elofizetes"  # 07b: előfizetések és biztosítások – tételes fiók, az összegek a tételekből
 
 
 class LeolvasasTipus(StrEnum):

@@ -29,4 +29,4 @@ hitelezo: {nev: "Egyéb bank, hitelező", kozmu: [hitel]}
 # 2.9.0: üzemanyagkártya – havi gyűjtőszámla (a DKV Factur-X e-számlát küld zipben; a többi kibocsátó: „Egyéb”, feladó-szűrővel)
 dkv: {nev: "DKV Mobility", kozmu: [uzemanyag], email_feladok: [dkv-mobility.com]}
 kartyakibocsato: {nev: "Egyéb üzemanyagkártya", kozmu: [uzemanyag]}
-egyedi: {nev: "Egyedi (kézi díjak)", kozmu: [villany, gaz, viz, hulladek, tavho, kozos, tavkozles, hitel, uzemanyag]}
+egyedi: {nev: "Egyedi (kézi díjak)", kozmu: [villany, gaz, viz, hulladek, tavho, kozos, tavkozles, hitel, uzemanyag, elofizetes]}

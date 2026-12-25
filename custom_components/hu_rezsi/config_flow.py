@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import callback
+from homeassistant.util import dt as dt_util
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -38,8 +39,8 @@ from pathlib import Path
 
 import re
 
-from . import dijnet, email_szamlak, szamlak, outlook_oauth as oauth
-from .beallitas import ELSZAMOLAS_MODOK, fix_dijas, kategoria as fiok_kategoria, tipus as fiok_tipus
+from . import dijnet, elofizetes, email_szamlak, szamlak, outlook_oauth as oauth
+from .beallitas import ELSZAMOLAS_MODOK, fix_dijas, kategoria as fiok_kategoria, tetelekbol, tipus as fiok_tipus
 from .gaz_atalany import SZOBASZAMOK, TUZHELYEK
 from .const import (
     CONF_BELSO_HOMERSEKLET,
@@ -106,6 +107,7 @@ from .const import (
     SZIGET,
     RESZSZAMLA,
     POSTAFIOK,
+    TETEL,
     CONF_EMAIL_AUTO,
     CONF_EMAIL_CIM,
     CONF_EMAIL_FELADOK,
@@ -191,7 +193,7 @@ class RezsiConfigFlow(ConfigFlow, domain=DOMAIN):
     @classmethod
     @callback
     def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
-        return {FIOK: FiokFlow, SZIGET: SzigetFlow, POSTAFIOK: PostafiokFlow, RESZSZAMLA: ReszszamlaFlow}
+        return {FIOK: FiokFlow, SZIGET: SzigetFlow, POSTAFIOK: PostafiokFlow, RESZSZAMLA: ReszszamlaFlow, TETEL: TetelFlow}
 
 
 class OtthonBeallitasFlow(OptionsFlow):
@@ -240,6 +242,8 @@ class FiokFlow(ConfigSubentryFlow):
                 self._elotoltes = elo
                 if elo.get(CONF_SZOLGALTATO):
                     self._adat[CONF_SZOLGALTATO] = elo[CONF_SZOLGALTATO]
+            if tetelekbol(self._adat):
+                return await self.async_step_tetelfiok()
             return await self.async_step_szolgaltatas()
         return self.async_show_form(
             step_id="user",
@@ -257,9 +261,26 @@ class FiokFlow(ConfigSubentryFlow):
         sub = self._get_reconfigure_subentry()
         self._adat = {**sub.data, "nev": sub.title}
         self._szerkesztes = True
+        if tetelekbol(self._adat):
+            return await self.async_step_tetelfiok()
         return await self.async_step_szolgaltatas()
 
     # ------------------------------------------------------------------ lépések
+
+    async def async_step_tetelfiok(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """07b: tételes fiók (előfizetések, biztosítások) – szolgáltató, díjszabás, mérő és számlák nélkül; a fiók
+        csak a tételek gyűjtője. Itt csak a név (szerkesztéskor) és a kategória; a tételek külön („Tétel hozzáadása”)."""
+        t = fiok_tipus(self._adat)
+        mezok: dict[Any, Any] = {}
+        if self._szerkesztes:
+            mezok[vol.Required("nev", default=self._alap("nev", ""))] = TextSelector()
+        sema = vol.Schema(mezok | self._kategoria_mezo())
+        if user_input is not None:
+            self._atvesz(sema, user_input)
+            self._adat |= {CONF_SZOLGALTATO: "egyedi", CONF_DIJSZABAS: t.alap_dijszabas,
+                           CONF_DIJSZABAS_TOL: self._adat.get(CONF_DIJSZABAS_TOL) or "2000-01-01"}
+            return self._kesz()
+        return self.async_show_form(step_id="tetelfiok", data_schema=sema, description_placeholders={"nev": self._adat.get("nev", "")})
 
     def _atvesz(self, sema: vol.Schema, user_input: dict[str, Any]) -> None:
         """A lépés mezőit a beírtakkal cseréli (a kiürített opcionális mező így törlődik)."""
@@ -668,6 +689,62 @@ class ReszszamlaFlow(ConfigSubentryFlow):
                 EntitySelectorConfig(domain="sensor")),
         }
         return self.async_show_form(step_id="user", data_schema=vol.Schema(mezok))
+
+
+class TetelFlow(ConfigSubentryFlow):
+    """07b: egy előfizetés vagy biztosítás (Netflix, lakásbiztosítás, kötelező…) egy tételes fiókban: név, szolgáltató,
+    összeg, gyakoriság, esedékesség (nap; nem havinál a hónap is), fizetési mód. Az ellenőrzés a panellel közös
+    (elofizetes.ervenyesit); a stabil kulcs és a kezdet (tol) módosításkor megmarad."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._urlap(user_input, None)
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._urlap(user_input, self._get_reconfigure_subentry())
+
+    async def _urlap(self, user_input: dict[str, Any] | None, regi: Any) -> SubentryFlowResult:
+        fiokok = {sid: s.title for sid, s in self._get_entry().subentries.items() if s.subentry_type == FIOK and tetelekbol(s.data)}
+        if not fiokok:
+            return self.async_abort(reason="nincs_tetel_fiok")
+        r = dict(regi.data) if regi is not None else {}
+        hibak: dict[str, str] = {}
+        if user_input is not None:
+            bemenet = {k: v for k, v in user_input.items() if k != "nev" and v not in (None, "")}
+            if bemenet.get(elofizetes.CONF_HONAP) is not None:
+                bemenet[elofizetes.CONF_HONAP] = int(bemenet[elofizetes.CONF_HONAP])
+            adat, hibak = elofizetes.ervenyesit({k: r[k] for k in ("kulcs", "tol") if r.get(k)} | bemenet, dt_util.now().date())
+            if not (user_input.get("nev") or "").strip():
+                hibak["nev"] = "nev_kell"
+            if not hibak:
+                if regi is not None:
+                    return self.async_update_and_abort(self._get_entry(), regi, title=user_input["nev"].strip(), data=adat)
+                return self.async_create_entry(title=user_input["nev"].strip(), data=adat)
+        alap = r | ({k: v for k, v in user_input.items()} if user_input else {})
+        fiok_alap = alap.get("fiok") if alap.get("fiok") in fiokok else next(iter(fiokok))
+
+        def javasolt(k: str) -> dict[str, Any]:
+            v = alap.get(k)
+            return {"description": {"suggested_value": v}} if v not in (None, "") else {}
+
+        mezok: dict[Any, Any] = {
+            vol.Required("nev", default=(alap.get("nev") or (regi.title if regi is not None else ""))): TextSelector(),
+            vol.Required("fiok", default=fiok_alap): SelectSelector(
+                SelectSelectorConfig(options=[{"value": k, "label": v} for k, v in fiokok.items()], mode=SelectSelectorMode.DROPDOWN)),
+            vol.Optional(elofizetes.CONF_SZOLGALTATO, **javasolt(elofizetes.CONF_SZOLGALTATO)): TextSelector(),
+            vol.Required(elofizetes.CONF_OSSZEG, **javasolt(elofizetes.CONF_OSSZEG)): NumberSelector(
+                NumberSelectorConfig(min=1, max=100000000, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="Ft")),
+            vol.Required(elofizetes.CONF_GYAKORISAG, default=alap.get(elofizetes.CONF_GYAKORISAG, "havi")): SelectSelector(
+                SelectSelectorConfig(options=list(elofizetes.GYAKORISAG), translation_key="tetel_gyakorisag", mode=SelectSelectorMode.LIST)),
+            vol.Required(elofizetes.CONF_NAP, default=alap.get(elofizetes.CONF_NAP, 1)): NumberSelector(
+                NumberSelectorConfig(min=1, max=31, step=1, mode=NumberSelectorMode.BOX)),
+            vol.Optional(elofizetes.CONF_HONAP, **({"description": {"suggested_value": str(alap[elofizetes.CONF_HONAP])}}
+                                                   if alap.get(elofizetes.CONF_HONAP) else {})): SelectSelector(
+                SelectSelectorConfig(options=[str(i) for i in range(1, 13)], translation_key="honap", mode=SelectSelectorMode.DROPDOWN)),
+            vol.Required(elofizetes.CONF_FIZETESI_MOD, default=alap.get(elofizetes.CONF_FIZETESI_MOD, "kartya")): SelectSelector(
+                SelectSelectorConfig(options=list(elofizetes.FIZETESI_MOD), translation_key="tetel_fizetesi_mod", mode=SelectSelectorMode.LIST)),
+        }
+        # módosításnál a lépés neve „reconfigure” – különben a beküldött űrlap az async_step_user-be (új tétel) menne
+        return self.async_show_form(step_id="reconfigure" if regi is not None else "user", data_schema=vol.Schema(mezok), errors=hibak)
 
 
 class PostafiokFlow(ConfigSubentryFlow):

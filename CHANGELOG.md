@@ -1,5 +1,22 @@
 # Változások
 
+## Rezsikövető 2.11.0 – 2026-12-26
+
+- **Új fióktípus: Előfizetések és biztosítások** (tételes fiók). A fix díjú előfizetéseket és biztosításokat (streaming,
+  mobil, lakás- és gépjármű-biztosítás…) egy fiókban gyűjti; mérő, díjszabás és beolvasott számla nem kell. Alapból
+  egyéb kiadás (nem rezsi), a fiók beállításában átkapcsolható.
+- **Tételek:** a Beállítások → Rezsikövető → „Tétel hozzáadása” gombbal: név, szolgáltató, összeg, gyakoriság (havi,
+  negyedéves, féléves, éves), az esedékesség napja (nem havinál a hónapja is) és a fizetési mód. A 31-ére eső tétel
+  rövidebb hónapban a hónap utolsó napján esedékes. Az első esedékesség a felvétel hónapjától számít.
+- **Fizetve:** a bankkártyás és a csoportos beszedéses tétel az esedékesség napján magától fizetett (határidő-értesítés
+  sem megy róla); az átutalásos a panelen jelölhető fizetettnek, addig fizetendő, a határidő után lejárt.
+- **Összegváltozás:** a tétel módosítása csak a még el nem esett díjat érinti; a már elesett és a kézzel fizetett díj
+  marad. A tétel törlésekor az előzménye megmarad, a fiók törlésekor a tételei is törlődnek.
+- **Szenzorok** a fiókhoz: havi díj (a tételek havi átlaga, attribútumban a tétellista), éves díj, e havi esedékes
+  tételek (fizetve, fizetendő, lejárt), következő esedékesség, utolsó és 12 havi díjak, szolgáltatók. A tétel az
+  egyéb kiadások e havi összegében az esedékesség hónapjában szerepel.
+- A tétel felvétele vagy módosítása nem tölti újra az otthont, csak újraszámol.
+
 ## Rezsikövető 2.10.3 – 2026-12-25
 
 - **Az összesítésben a tárgyhónap számlája:** a `hu_rezsi.osszesites` szolgáltatás válaszában fiókonként új `targyho` blokk van: az e hónapban kiállított számlák (kelte, összeg, határidő, fizetve-e és mikor), valamint az e hónapban esedékes, de még nem érkezett összeg (ugyanaz, mint a panelen a „még nem érkezett” sor). Ha a fiók több hónapot számláz egyszerre, és a számla nem ebben a hónapban esedékes, mindkettő üres. Stornó és stornózott számla nem számít. A Ház és rezsi kártya (Energia-ütemező 1.5.5) ebből mutatja a fiókonkénti listát. Más változás nincs.

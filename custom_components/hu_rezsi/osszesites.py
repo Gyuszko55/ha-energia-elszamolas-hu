@@ -17,7 +17,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
-from .beallitas import fix_dijas, kategoria as fiok_kategoria
+from .beallitas import fix_dijas, kategoria as fiok_kategoria, tetelekbol
 from .const import CONF_KOZMU, DOMAIN, RESZSZAMLA
 
 
@@ -38,6 +38,9 @@ def haztartas_reszek(koord: Any, fajta: str, kategoria: str | None = "rezsi") ->
             uton = sum(x["osszeg"] for x in (a.uton_szamlak or []))
             if a.esedekes or uton:
                 out[sub.title if sub else sid] = (a.esedekes or {}).get("e_havi_osszesen", 0) + uton
+            continue
+        if sub and tetelekbol(sub.data):  # 07b: tételes fiók – nincs nyitott időszak, az e havi esedékes tételek
+            out[sub.title] = (a.esedekes or {}).get("e_havi_osszesen", 0)
             continue
         if a.nyitott is None:
             continue

@@ -189,6 +189,17 @@
               }
             }
           }
+        },
+        "tetelfiok": {
+          "title": "{nev}: subscriptions and insurance",
+          "description": "This account collects your fixed-fee subscriptions and insurance policies (e.g. streaming, mobile, home and car insurance). After saving, add the items with “Add item” – no meter or bills needed.",
+          "data": {
+            "nev": "Account name",
+            "kategoria": "Counts as household bills"
+          },
+          "data_description": {
+            "kategoria": "No by default: the amount appears under “Other expenses”. Amount due always includes it."
+          }
         }
       },
       "initiate_flow": {
@@ -346,6 +357,68 @@
           }
         }
       }
+    },
+    "tetel": {
+      "initiate_flow": {
+        "user": "Add item",
+        "reconfigure": "Edit item"
+      },
+      "entry_type": "Subscription, insurance (item)",
+      "abort": {
+        "reconfigure_successful": "The item was updated.",
+        "nincs_tetel_fiok": "First create a “Subscriptions and insurance” account (Add account)."
+      },
+      "error": {
+        "nev_kell": "Give the item a name.",
+        "osszeg_rossz": "The amount must be a positive whole number of forints.",
+        "gyakorisag_rossz": "Unknown frequency.",
+        "nap_rossz": "The day must be between 1 and 31.",
+        "honap_kell": "For a non-monthly item, choose the month it falls due.",
+        "fizetesi_mod_rossz": "Unknown payment method.",
+        "datum_rossz": "Invalid date."
+      },
+      "step": {
+        "user": {
+          "title": "Subscription or insurance",
+          "description": "A fixed-fee item. The fee appears in the account on its due date; card and direct debit items are paid automatically that day, bank transfers are marked paid in the panel.",
+          "data": {
+            "nev": "Name",
+            "fiok": "Account",
+            "szolgaltato": "Provider",
+            "osszeg": "Amount",
+            "gyakorisag": "Frequency",
+            "nap": "Due day",
+            "honap": "Due month",
+            "fizetesi_mod": "Payment method"
+          },
+          "data_description": {
+            "nev": "E.g. “Netflix”, “Home insurance”.",
+            "osszeg": "Amount of one payment (yearly premium for yearly insurance).",
+            "nap": "Day of month; the last day in shorter months.",
+            "honap": "Only for quarterly, half-yearly and yearly items: the month of one payment."
+          }
+        },
+        "reconfigure": {
+          "title": "Subscription or insurance",
+          "description": "A fixed-fee item. The fee appears in the account on its due date; card and direct debit items are paid automatically that day, bank transfers are marked paid in the panel.",
+          "data": {
+            "nev": "Name",
+            "fiok": "Account",
+            "szolgaltato": "Provider",
+            "osszeg": "Amount",
+            "gyakorisag": "Frequency",
+            "nap": "Due day",
+            "honap": "Due month",
+            "fizetesi_mod": "Payment method"
+          },
+          "data_description": {
+            "nev": "E.g. “Netflix”, “Home insurance”.",
+            "osszeg": "Amount of one payment (yearly premium for yearly insurance).",
+            "nap": "Day of month; the last day in shorter months.",
+            "honap": "Only for quarterly, half-yearly and yearly items: the month of one payment."
+          }
+        }
+      }
     }
   },
   "entity": {
@@ -463,6 +536,15 @@
       },
       "egyeb_esedekes": {
         "name": "Other expenses due this month"
+      },
+      "tetel_havi": {
+        "name": "Monthly fee (item average)"
+      },
+      "tetel_eves": {
+        "name": "Yearly fee (items)"
+      },
+      "tetel_e_havi": {
+        "name": "Items due this month"
       }
     },
     "binary_sensor": {
@@ -482,7 +564,8 @@
         "kozos": "Condominium common charge (fixed monthly)",
         "tavkozles": "Internet, TV, phone (monthly subscription)",
         "hitel": "Loan, lease (monthly instalment)",
-        "uzemanyag": "Fuel card (monthly statement)"
+        "uzemanyag": "Fuel card (monthly statement)",
+        "elofizetes": "Subscriptions and insurance (itemised)"
       }
     },
     "idoszak_mod": {
@@ -598,6 +681,37 @@
       "options": {
         "rezsi": "Yes, household bill",
         "egyeb": "No, other expense"
+      }
+    },
+    "tetel_gyakorisag": {
+      "options": {
+        "havi": "monthly",
+        "negyedeves": "quarterly",
+        "feleves": "half-yearly",
+        "eves": "yearly"
+      }
+    },
+    "tetel_fizetesi_mod": {
+      "options": {
+        "kartya": "Bank card (paid automatically on the due date)",
+        "beszedes": "Direct debit (paid automatically on the due date)",
+        "atutalas": "Bank transfer (mark as paid manually)"
+      }
+    },
+    "honap": {
+      "options": {
+        "1": "January",
+        "2": "February",
+        "3": "March",
+        "4": "April",
+        "5": "May",
+        "6": "June",
+        "7": "July",
+        "8": "August",
+        "9": "September",
+        "10": "October",
+        "11": "November",
+        "12": "December"
       }
     }
   },

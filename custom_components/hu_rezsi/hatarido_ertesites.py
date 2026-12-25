@@ -57,8 +57,8 @@ def tetelek(fiokok: Iterable[tuple[str, str, str, dict[str, dict], dict[str, dic
             if a.get("utemezett") or not a.get("hatarido"):
                 continue  # állandó átutalás: a bank fizeti; határidő nélkül nincs mihez igazodni
             sz = szamlak.get(sorszam) or {}
-            if (sz.get("fizetesi_mod") or "").lower().startswith(BESZEDES):
-                continue
+            if sz.get("auto_fizetes") or (sz.get("fizetesi_mod") or "").lower().startswith(BESZEDES):
+                continue  # 07b: a kártyás/beszedéses tétel az esedékesség napján magától fizetett
             try:
                 hat = date.fromisoformat(str(a["hatarido"])[:10])
             except ValueError:

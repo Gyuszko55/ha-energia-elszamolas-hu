@@ -283,6 +283,7 @@ KOZMU_SZAVAK = {
     "hulladek": ["hulladék", "ürítés"], "tavho": ["távhő", "hődíj"], "kozos": ["közös költség"], "tavkozles": ["internet", "telefon"],
     "hitel": ["lízingdíj", "törlesztő", "kölcsön", "hitel"],
     "uzemanyag": ["üzemanyag", "gázolaj", "benzin", "LTR"],
+    "elofizetes": [],  # 07b: tételes fiók – nincs beolvasandó számla
 }
 
 

@@ -189,6 +189,17 @@
               }
             }
           }
+        },
+        "tetelfiok": {
+          "title": "{nev}: előfizetések és biztosítások",
+          "description": "Ebben a fiókban a fix díjú előfizetéseidet és biztosításaidat gyűjtöd (pl. streaming, mobil, lakás- és gépjármű-biztosítás). A tételeket mentés után a „Tétel hozzáadása” gombbal veszed fel – mérő és számlák nem kellenek.",
+          "data": {
+            "nev": "Fiók neve",
+            "kategoria": "Beleszámít a rezsibe"
+          },
+          "data_description": {
+            "kategoria": "Alapból nem: az összeg az „Egyéb kiadások” között látszik. A Fizetendő mindkét esetben tartalmazza."
+          }
         }
       },
       "initiate_flow": {
@@ -346,6 +357,68 @@
           }
         }
       }
+    },
+    "tetel": {
+      "initiate_flow": {
+        "user": "Tétel hozzáadása",
+        "reconfigure": "Tétel módosítása"
+      },
+      "entry_type": "Előfizetés, biztosítás (tétel)",
+      "abort": {
+        "reconfigure_successful": "A tétel módosítva.",
+        "nincs_tetel_fiok": "Előbb hozz létre egy „Előfizetések és biztosítások” típusú fiókot (Fiók hozzáadása)."
+      },
+      "error": {
+        "nev_kell": "Adj nevet a tételnek.",
+        "osszeg_rossz": "Az összeg pozitív egész forint legyen.",
+        "gyakorisag_rossz": "Ismeretlen gyakoriság.",
+        "nap_rossz": "A nap 1 és 31 között legyen.",
+        "honap_kell": "Nem havi tételnél add meg, melyik hónapban esedékes (egyszer az évben, ill. az első esedékesség hónapja).",
+        "fizetesi_mod_rossz": "Ismeretlen fizetési mód.",
+        "datum_rossz": "Hibás dátum."
+      },
+      "step": {
+        "user": {
+          "title": "Előfizetés vagy biztosítás",
+          "description": "Egy fix díjú tétel. A díj az esedékesség napján jelenik meg a fiókban; kártyánál és csoportos beszedésnél aznap automatikusan fizetett, átutalásnál a panelen jelölöd fizetettnek.",
+          "data": {
+            "nev": "Név",
+            "fiok": "Fiók",
+            "szolgaltato": "Szolgáltató",
+            "osszeg": "Összeg",
+            "gyakorisag": "Gyakoriság",
+            "nap": "Esedékesség napja",
+            "honap": "Esedékesség hónapja",
+            "fizetesi_mod": "Fizetési mód"
+          },
+          "data_description": {
+            "nev": "Pl. „Netflix”, „Lakásbiztosítás”.",
+            "osszeg": "Egy esedékesség összege (éves biztosításnál az éves díj).",
+            "nap": "A hónap napja; rövidebb hónapban az utolsó nap.",
+            "honap": "Csak negyedéves, féléves és éves tételnél: egy esedékesség hónapja (a többi ebből következik)."
+          }
+        },
+        "reconfigure": {
+          "title": "Előfizetés vagy biztosítás",
+          "description": "Egy fix díjú tétel. A díj az esedékesség napján jelenik meg a fiókban; kártyánál és csoportos beszedésnél aznap automatikusan fizetett, átutalásnál a panelen jelölöd fizetettnek.",
+          "data": {
+            "nev": "Név",
+            "fiok": "Fiók",
+            "szolgaltato": "Szolgáltató",
+            "osszeg": "Összeg",
+            "gyakorisag": "Gyakoriság",
+            "nap": "Esedékesség napja",
+            "honap": "Esedékesség hónapja",
+            "fizetesi_mod": "Fizetési mód"
+          },
+          "data_description": {
+            "nev": "Pl. „Netflix”, „Lakásbiztosítás”.",
+            "osszeg": "Egy esedékesség összege (éves biztosításnál az éves díj).",
+            "nap": "A hónap napja; rövidebb hónapban az utolsó nap.",
+            "honap": "Csak negyedéves, féléves és éves tételnél: egy esedékesség hónapja (a többi ebből következik)."
+          }
+        }
+      }
     }
   },
   "entity": {
@@ -463,6 +536,15 @@
       },
       "egyeb_esedekes": {
         "name": "Egyéb kiadások esedékes ebben a hónapban"
+      },
+      "tetel_havi": {
+        "name": "Havi díj (tételek átlaga)"
+      },
+      "tetel_eves": {
+        "name": "Éves díj (tételek)"
+      },
+      "tetel_e_havi": {
+        "name": "E havi esedékes tételek"
       }
     },
     "binary_sensor": {
@@ -482,7 +564,8 @@
         "kozos": "Társasházi közös költség (fix havi díj)",
         "tavkozles": "Internet, TV, telefon (havi előfizetés)",
         "hitel": "Hitel, lízing (havi törlesztő)",
-        "uzemanyag": "Üzemanyagkártya (havi gyűjtőszámla)"
+        "uzemanyag": "Üzemanyagkártya (havi gyűjtőszámla)",
+        "elofizetes": "Előfizetések és biztosítások (tételes)"
       }
     },
     "idoszak_mod": {
@@ -598,6 +681,37 @@
       "options": {
         "rezsi": "Igen, rezsi",
         "egyeb": "Nem, egyéb kiadás"
+      }
+    },
+    "tetel_gyakorisag": {
+      "options": {
+        "havi": "havonta",
+        "negyedeves": "negyedévente",
+        "feleves": "félévente",
+        "eves": "évente"
+      }
+    },
+    "tetel_fizetesi_mod": {
+      "options": {
+        "kartya": "Bankkártya (automatikusan fizetett az esedékesség napján)",
+        "beszedes": "Csoportos beszedés (automatikusan fizetett az esedékesség napján)",
+        "atutalas": "Átutalás (kézzel jelölöd fizetettnek)"
+      }
+    },
+    "honap": {
+      "options": {
+        "1": "január",
+        "2": "február",
+        "3": "március",
+        "4": "április",
+        "5": "május",
+        "6": "június",
+        "7": "július",
+        "8": "augusztus",
+        "9": "szeptember",
+        "10": "október",
+        "11": "november",
+        "12": "december"
       }
     }
   },

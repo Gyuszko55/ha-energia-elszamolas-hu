@@ -33,6 +33,11 @@ def fix_dijas(data: dict[str, Any]) -> bool:
     return not tipus(data).mert or data.get(CONF_DIJSZABAS) in FIX_DIJSZABASOK
 
 
+def tetelekbol(data: dict[str, Any]) -> bool:
+    """07b: tételes fiók (előfizetések, biztosítások) – az összegek a fiók tételeiből, mérő és beolvasott számla nélkül."""
+    return tipus(data).osszeg == "tetelek"
+
+
 def elszamolas_mod(data: dict[str, Any]) -> str | None:
     """Villany: diktálás (a diktálások között), átalány (a számlán megadott mennyiség), távleolvasás (naptári
     hónap). Más közműnél és a régi, mód nélküli villanyfióknál None (az időszak és a fizetés mezői döntenek)."""
