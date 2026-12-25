@@ -1,5 +1,9 @@
 # Változások
 
+## Rezsikövető 2.10.3 – 2026-12-25
+
+- **Az összesítésben a tárgyhónap számlája:** a `hu_rezsi.osszesites` szolgáltatás válaszában fiókonként új `targyho` blokk van: az e hónapban kiállított számlák (kelte, összeg, határidő, fizetve-e és mikor), valamint az e hónapban esedékes, de még nem érkezett összeg (ugyanaz, mint a panelen a „még nem érkezett” sor). Ha a fiók több hónapot számláz egyszerre, és a számla nem ebben a hónapban esedékes, mindkettő üres. Stornó és stornózott számla nem számít. A Ház és rezsi kártya (Energia-ütemező 1.5.5) ebből mutatja a fiókonkénti listát. Más változás nincs.
+
 ## Rezsikövető 2.10.2 – 2026-12-25
 
 - **Javítás – forgalmas postafiók** (#9): nem Gmail postafióknál (Outlook / Hotmail, más IMAP) a tartalom szerinti

@@ -58,7 +58,38 @@ def _f(x: Decimal | float | None, jegy: int = 2) -> float | None:
     return None if x is None else round(float(x), jegy)
 
 
-def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None) -> dict[str, Any]:
+def targyho(koord: Any, sid: str, a: Any, ma: date) -> dict[str, Any] | None:
+    """2.10.3: a tárgyhónap (a mai nap hónapja) számlája a fiókban: az e hónapban kiállított számlák (összeg, határidő,
+    fizetve-e) és az e hónapban esedékes, még nem érkezett összeg (e havi várható + lezárt, még nem számlázott időszak –
+    mint a panel „még nem érkezett” sora). Több hónapos ütemnél, ha a számla nem ebben a hónapban esedékes, mindkettő
+    üres. Stornó és sztornózott számla nem számít."""
+    es = (a.esedekes if a is not None else None) or {}
+    if not es:
+        return None
+    from . import szamlak as szamlak_mod  # körkörös import nélkül
+
+    try:
+        allapotok = koord.fizetes_allapotok(sid) if hasattr(koord, "fizetes_allapotok") else {}
+    except Exception:  # noqa: BLE001 – a fizetési állapot hibája ne vigye el az összesítést
+        allapotok = {}
+    tarolo = getattr(koord, "tarolo", None)
+    kihagy = szamlak_mod.ervenytelenek((tarolo.fiok(sid).get("szamlak") or {}) if tarolo else {})
+    szamlak = []
+    for x in es.get("e_havi_szamlak") or []:
+        if x.get("sorszam") in kihagy:
+            continue
+        al = allapotok.get(x.get("sorszam")) or {}
+        szamlak.append({"kelte": x["kelte"], "osszeg_ft": int(x["osszeg"]), "hatarido": al.get("hatarido"),
+                        "fizetve": bool(al.get("fizetve")), "fizetve_datum": al.get("datum"), "fizetve_forras": al.get("forras"),
+                        "nincs_fizetendo": bool(al.get("nincs_fizetendo")), "lejart": bool(al.get("lejart"))})
+    varhato = int(es.get("e_havi_varhato") or 0) + sum(int(x.get("osszeg") or 0) for x in (a.uton_szamlak or []))
+    kd = es.get("kovetkezo_datum")
+    return {"ho": ma.strftime("%Y-%m"), "szamlak": szamlak, "varhato_ft": varhato,
+            "varhato_datum": (kd.isoformat() if hasattr(kd, "isoformat") else kd) if varhato else None,
+            "elmaradt": bool(es.get("elmaradt")) and varhato > 0}
+
+
+def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None, th: dict[str, Any] | None = None) -> dict[str, Any]:
     from .sensor import _keret_egyseg, argorbe_attr, keret_mert  # körkörös import nélkül
 
     ki: dict[str, Any] = {"sid": sid, "nev": sub.title, "kozmu": sub.data.get(CONF_KOZMU), "kategoria": fiok_kategoria(sub.data)}
@@ -100,6 +131,8 @@ def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None) -> dict[str, A
                                   "osszeg_ft": es.get("kovetkezo_osszeg")}
     if a.egyenleg is not None:
         ki["varhato_eves_egyenleg_ft"] = int(a.egyenleg.varhato_egyenleg)
+    if th is not None:
+        ki["targyho"] = th
     return ki
 
 
@@ -119,7 +152,8 @@ def osszesites(hass: HomeAssistant, otthon: str | None = None, ma: date | None =
         koord = entry.runtime_data
         kesz = kesz and koord.data is not None and getattr(koord, "dijnet_kesz", True)
         fiz = {x["sid"]: x for x in fiok_fizetendok(koord, ma)} if koord.data is not None else {}
-        fiokok = [_fiok(sid, sub, (koord.data or {}).get(sid), fiz.get(sid)) for sid, sub in koord.fiokok().items()]
+        fiokok = [_fiok(sid, sub, (koord.data or {}).get(sid), fiz.get(sid), targyho(koord, sid, (koord.data or {}).get(sid), ma))
+                  for sid, sub in koord.fiokok().items()]
         # 2.7.0: a fiókok részszámlái (fűtés, töltő…) a fiók alatt
         for sub_sid, rsub in (getattr(getattr(koord, "config_entry", None), "subentries", None) or {}).items():
             if rsub.subentry_type == RESZSZAMLA:
