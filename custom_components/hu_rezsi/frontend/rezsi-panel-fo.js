@@ -103,12 +103,22 @@ const info = (html) =>
   `<button type="button" class="info" aria-label="Magyarázat" data-info="${esc(html)}"><ha-icon icon="mdi:information-outline"></ha-icon></button>`;
 const elojelFt = (x) => (x === null || x === undefined ? "–" : `<span class="${x < 0 ? "minusz" : x > 0 ? "plusz" : ""}">${x < 0 ? "−" : x > 0 ? "+" : ""}${ft(Math.abs(x))}</span>`);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const IKON = { villany: "mdi:flash", gaz: "mdi:fire", viz: "mdi:water", tavho: "mdi:radiator", hulladek: "mdi:trash-can-outline", kozos: "mdi:office-building-outline", tavkozles: "mdi:router-wireless", hitel: "mdi:bank-outline", uzemanyag: "mdi:gas-station-outline" };
+const IKON = { villany: "mdi:flash", gaz: "mdi:fire", viz: "mdi:water", tavho: "mdi:radiator", hulladek: "mdi:trash-can-outline", kozos: "mdi:office-building-outline", tavkozles: "mdi:router-wireless", hitel: "mdi:bank-outline", uzemanyag: "mdi:gas-station-outline", elofizetes: "mdi:receipt-text-clock-outline" };
 // 07a M3: számla helyett előírás (közös költség, hitel/lízing törlesztő) – a fióktípus leírójából
 const eloiras = (f) => f?.tipus?.bizonylat === "eloiras";
 // 2.10.0: nem rezsi (egyéb kiadás) – hitel, lízing, üzemanyag alapból; fiókonként átkapcsolható
 const nemRezsi = (f) => f?.kategoria === "egyeb";
 const KOZMU = { villany: "Villany", gaz: "Gáz", viz: "Víz", tavho: "Távhő", hulladek: "Hulladékszállítás", kozos: "Közös költség", tavkozles: "Internet, TV, telefon", hitel: "Hitel, lízing", uzemanyag: "Üzemanyag" };
+// 2.12.0: előfizetéses tételek feliratai
+const ELOF_GYAK = { havi: "havonta", negyedeves: "negyedévente", feleves: "félévente", eves: "évente" };
+const ELOF_FM = { kartya: "bankkártya", beszedes: "csoportos beszedés", atutalas: "átutalás" };
+const HONAPNEV = ["január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december"];
+const ELOF_HIBA = { nev_kell: "Adj nevet a tételnek.", osszeg_rossz: "Az összeg pozitív egész forint legyen.", gyakorisag_rossz: "Ismeretlen gyakoriság.",
+  nap_rossz: "A nap 1 és 31 között legyen.", honap_kell: "Nem havi tételnél add meg az esedékesség hónapját.", fizetesi_mod_rossz: "Ismeretlen fizetési mód.",
+  datum_rossz: "Hibás dátum.", fiok_rossz: "A fiók nem előfizetéses fiók." };
+// Mikor esedékes: havinál „minden hónap 5.”, egyébként „márc. 15.” (+ negyed-/félévente a többi hónap ebből következik)
+const elofMikor = (t) => (t.gyakorisag === "havi" ? `minden hónap ${t.nap}.`
+  : `${HONAPNEV[(t.honap || 1) - 1].slice(0, 3)}. ${t.nap}.${t.gyakorisag === "eves" ? "" : ` és ${t.gyakorisag_honap} havonta`}`);
 const TOBBHAVI = { 2: "Kéthavi", 3: "Negyedéves", 4: "Négyhavi", 6: "Félévi", 12: "Éves" };
 const CSAT = { vetelezes: "", h_teli: "H téli", h_nyari: "H nyári", zona_csucs: "A2 csúcs", zona_volgy: "A2 völgy", almero: "almérő", betaplalas: "betáplálás" };
 const ELSZ_MOD = { diktalas: "diktálás", atalany: "átalány", tavleolvasas: "távleolvasás" };
@@ -640,7 +650,9 @@ class HuRezsiPanel extends HTMLElement {
     for (const f of h.fiokok) {
       if (f.hiba) lista.push({ sid: f.sid, szint: "hiba", szoveg: `${f.nev}: nem számolható (${f.hiba})` });
       if (f.fizetes?.lejart_db)
-        lista.push({ sid: f.sid, szint: "hiba", szoveg: `${f.nev}: ${f.fizetes.lejart_db} számla lejárt, nincs kifizetve (${ft(f.fizetes.lejart_ft)}) – ha már fizetted, jelöld a Részletek → Számlák listában` });
+        lista.push({ sid: f.sid, szint: "hiba", szoveg: f.teteles
+          ? `${f.nev}: ${f.fizetes.lejart_db} tétel lejárt, nincs kifizetve (${ft(f.fizetes.lejart_ft)}) – ha már fizetted, jelöld a pipával a fiók tétel-táblájában`
+          : `${f.nev}: ${f.fizetes.lejart_db} számla lejárt, nincs kifizetve (${ft(f.fizetes.lejart_ft)}) – ha már fizetted, jelöld a Részletek → Számlák listában` });
       if (f.keret?.atlepes) lista.push({ sid: f.sid, szint: "figy", szoveg: `${f.nev}: várhatóan ${nap(f.keret.atlepes)} körül elfogy a kedvezményes keret` });
       // Ha van éves előrejelzés, az a mérvadó (pl. nyaralónál a nyári ráfizetést a téli átalányok kiegyenlítik).
       if (f.elszamolas && f.elszamolas.egyenleg < -10000 && !f.egyenleg)
@@ -817,7 +829,7 @@ class HuRezsiPanel extends HTMLElement {
       const mikor = k?.kelte ? `${nap(k.kelte)} körül` : f.esedekes?.kovetkezo_datum ? `${nap(f.esedekes.kovetkezo_datum)} körül` : "";
       return `<button type="button" class="csempe${figy.has(f.sid) ? " figy" : ""}" data-lapra="${esc(f.sid)}" data-entry="${esc(h.entry_id)}" title="${esc(f.nev)} – a fiók lapja">
         <div class="csfej"><ha-icon icon="${IKON[f.kozmu] || "mdi:cash"}"></ha-icon><b>${esc(f.nev)}</b>${figy.has(f.sid) ? '<span class="fulpont"></span>' : ""}</div>
-        ${f.hiba ? `<div class="kicsi figyszoveg">${esc(f.hiba)}</div>` : `<div class="cscimke">Következő számla</div><div class="csertek">${kov}</div><div class="kicsi">${mikor}</div>
+        ${f.hiba ? `<div class="kicsi figyszoveg">${esc(f.hiba)}</div>` : `<div class="cscimke">${f.teteles ? "Következő díj" : "Következő számla"}</div><div class="csertek">${kov}</div><div class="kicsi">${mikor}</div>
         <div class="cssor">${ev ? `<span>éves ${elojelFt(ev.egyenleg)}</span>` : ""}${e && e.osszeg != null ? `<span>folyószámla ${elojelFt(-e.osszeg)}</span>` : e?.lasd ? `<span>folyószámla: lásd ${esc(e.lasd)}</span>` : ""}</div>`}</button>`;
     };
     return `${this._osszesito(h)}
@@ -941,7 +953,7 @@ class HuRezsiPanel extends HTMLElement {
     const ma = new Date(), maHo = `${ma.getFullYear()}-${String(ma.getMonth() + 1).padStart(2, "0")}`;
     this._mxAll = this._mxAll || {};
     const all = (this._mxAll[h.entry_id] = this._mxAll[h.entry_id] || { nezet: "elszamolas", val: null });
-    const fiokok = mvmOsszevon(h.fiokok.filter((f) => !f.hiba && !f.megszunt));
+    const fiokok = mvmOsszevon(h.fiokok.filter((f) => !f.hiba && !f.megszunt && !f.teteles));  // a tételes fióknak nincs mérése, időszaka
     const cellak = Object.fromEntries(fiokok.map((f) => {
       const c = this._mxCellak(f, ma, fiokok);
       // Összevont MVM-sor: ahol a tarifák eltérnek (pl. más az időszak), mindkét érték látszik.
@@ -1071,14 +1083,17 @@ class HuRezsiPanel extends HTMLElement {
         <tbody>${sorok.map(({ f, cellak }) => `<tr ${nyit(f)}><td class="tfiok">${ikon(f)}${esc(f.nev)}${tagSor(f)}</td>${cellak.map((c) => `<td class="szam">${c}</td>`).join("")}</tr>`).join("")}</tbody>
         ${labs.length ? `<tfoot>${labs.map(([nev, l]) => `<tr><td>${nev}</td>${l.map((c) => `<td class="szam">${c ?? ""}</td>`).join("")}</tr>`).join("")}</tfoot>` : ""}</table></div>${megjegyzes}`;
     };
-    const eredeti = h.fiokok.filter((f) => !f.hiba || tema === "merok");
+    // a tételes (előfizetéses) fiók csak a Számlák témában (nincs fogyasztása, éves egyenlege, mérője)
+    const eredeti = h.fiokok.filter((f) => (!f.hiba || tema === "merok") && !(f.teteles && tema !== "szamlak"));
     // Számlák, fogyasztás: az MVM-áramfiókok egy sorban. Az egyenleg saját csoportosítást használ, a mérők tarifánként maradnak.
     const fiokok = ["szamlak", "fogyasztas"].includes(tema) ? mvmOsszevon(eredeti) : eredeti;
     // Várható díj: átalánynál az átalány (a fejléc folyó időszaka szerint); a mért díj összehasonlításként.
     const varhatoDij = (f) => (f.fejlec?.folyo?.varhato_atalany != null ? f.fejlec.folyo.varhato : f.varhato?.osszeg ?? null);
     if (tema === "szamlak") {
       const kov = (f) => f.fejlec?.kovetkezo?.dij ?? f.esedekes?.kovetkezo_osszeg ?? null;
-      const utolso = (f) => (f.szamlak || []).filter((x) => x.tipus !== "storno").sort((a, b) => (b.kelte || "").localeCompare(a.kelte || ""))[0];
+      const maIso = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+      // a tételes fiók előre (a hónap végéig) előállított díja még nem „utolsó számla”
+      const utolso = (f) => (f.szamlak || []).filter((x) => x.tipus !== "storno" && !(f.teteles && x.kelte > maIso)).sort((a, b) => (b.kelte || "").localeCompare(a.kelte || ""))[0];
       const sorok = fiokok.map((f) => {
         const k = f.fejlec?.kovetkezo, u = utolso(f), s = f.szamla_stat, e = f.fejlec?.egyenleg;
         const mikor = k?.kelte ? nap(k.kelte) : f.esedekes?.kovetkezo_datum ? nap(f.esedekes.kovetkezo_datum) : "–";
@@ -1146,7 +1161,7 @@ class HuRezsiPanel extends HTMLElement {
     const szenzorCella = (f) => (f.szenzor_allasok || []).length
       ? f.szenzor_allasok.map((a) => `<div title="${esc(a.entity_id)}${a.becsult ? " – becsült (a szenzor most nem ad értéket)" : ""}">${SZEREP[a.szerep] ? `<span class="kicsi">${SZEREP[a.szerep]}</span> ` : ""}<span class="szelo" data-eid="${esc(a.entity_id)}" data-allas="${a.allas}" data-alap="${a.alap ?? ""}" data-szorzo="${a.szorzo}" data-egys="${esc(egys(f))}">${allas(elo(a), egys(f))}</span>${a.becsult ? ' <span class="kicsi">becsült</span>' : ""}</div>`).join("")
       : "";
-    const sorok = h.fiokok.map((f) => {
+    const sorok = h.fiokok.filter((f) => !f.teteles).map((f) => {
       const u = f.utolso_allasok || {}, fo = u.vetelezes || Object.values(u)[0];
       const lo = f.leolvasasok || [], mero = lo.find((x) => x.mero && x.csatorna !== "almero")?.mero;
       const am = u.almero, amMero = lo.find((x) => x.mero && x.csatorna === "almero")?.mero;
@@ -1486,7 +1501,10 @@ class HuRezsiPanel extends HTMLElement {
   _esedekesLista(h) {
     const sorok = h.fiokok.filter((f) => (f.esedekes && f.esedekes.e_havi_osszesen > 0) || f.uton_szamlak?.length).map((f) => {
       const e = f.esedekes || { e_havi_szamlak: [], e_havi_varhato: 0 };
-      const kiallitott = e.e_havi_szamlak.map((x) => `${nap(x.kelte)}: ${ft(x.osszeg)} (${eloiras(f) ? "előírás" : "kiállítva"})`);
+      // tételes fióknál a tétel neve (a díj nem „kiállított számla”)
+      const tnev = (x) => (f.tetelek || []).find((t) => t.sorszam === x.sorszam)?.nev;
+      const kiallitott = e.e_havi_szamlak.map((x) => (f.teteles ? `${esc(tnev(x) || x.sorszam)} ${nap(x.kelte)}: ${ft(x.osszeg)}`
+        : `${nap(x.kelte)}: ${ft(x.osszeg)} (${eloiras(f) ? "előírás" : "kiállítva"})`));
       const varhato = e.e_havi_varhato > 0 ? [`<span class="esedekesmajd">${nap(e.kovetkezo_datum)} körül kb. ${ft(e.e_havi_varhato)}${e.elmaradt ? " – késik" : ""}</span>`] : [];
       const uton = (f.uton_szamlak || []).map((x) => `<span class="esedekesmajd">${nap(x.kezdet || x.tol)} – ${nap(x.ig)}: ${x.levonva && !x.osszeg ? "nincs fizetendő (túlfizetésből)" : `kb. ${ft(x.osszeg)}`} (még nem érkezett)</span>`);
       return `<li><b>${esc(f.nev)}</b>: ${[...kiallitott, ...varhato, ...uton].join(", ")}</li>`;
@@ -1504,7 +1522,148 @@ class HuRezsiPanel extends HTMLElement {
       ${utolso.fizetendo ? `<div class="kicsi">A túlfizetés a ${nap(utolso.datum)} körüli számlán fogy el – onnantól újra a teljes díj fizetendő.</div>` : `<div class="kicsi">Utána is marad túlfizetés: ${ft(utolso.marad)}.</div>`}`;
   }
 
+  // ---- 2.12.0 (07b E4): előfizetéses (tételes) fiók – tétel-tábla, szerkesztés, fizetve-jelölés ----
+  _elofKartya(f) {
+    this._elofKotes();
+    const ikon = IKON[f.kozmu] || "mdi:cash";
+    const fej = `<div class="kfej"><ha-icon icon="${ikon}"></ha-icon><div><div class="knev">${esc(f.nev)}${nemRezsi(f) ? ' <span class="cimkeszalag nemrezsi" title="Nem számít a rezsibe (egyéb kiadás)">egyéb</span>' : ""}</div>
+      <div class="kicsi">előfizetések és biztosítások</div></div>${this._menu3(f)}</div>`;
+    if (f.hiba) return `<div class="kartya elofkartya" data-kartya="${f.sid}">${fej}<div class="hiba">${esc(f.hiba)}</div></div>`;
+    const tt = f.tetelek || [], eh = tt.filter((t) => t.e_havi);
+    const ossz = (l) => l.reduce((a, t) => a + t.osszeg_ft, 0);
+    const fizetve = ossz(eh.filter((t) => t.fizetve)), fizetendo = ossz(eh.filter((t) => !t.fizetve));
+    const lejart = ossz(eh.filter((t) => t.lejart && !t.fizetve));
+    const szerk = this._admin && f.device_id;
+    const sorok = tt.map((t) => {
+      const auto = t.fizetesi_mod !== "atutalas";
+      let allapot;
+      if (!t.e_havi) allapot = '<span class="kicsi">ebben a hónapban nincs</span>';
+      else if (t.fizetve) allapot = `<span class="ok">✓ fizetve</span> <span class="kicsi">${rovidNap(t.fizetve_datum)}${t.fizetve_forras && t.fizetve_forras !== "kezi" ? " · automatikus" : ""}</span>`;
+      else if (t.lejart) allapot = `<span class="lejart">lejárt (${rovidNap(t.esedekes_datum)})</span>`;
+      else allapot = `<span class="esedekesmajd">${nap(t.esedekes_datum)}${auto ? " – automatikusan" : ""}</span>`;
+      // Átutalásnál (és a kézzel átírt automatikusnál) a fizetve-pipa – a számlákéval közös kezelő (data-fizet)
+      const pipa = t.e_havi && t.sorszam && f.device_id && (!auto || t.fizetve_forras === "kezi")
+        ? `<input type="checkbox" class="fizmezo" data-fizet="${f.sid}|${esc(t.sorszam)}" aria-label="${esc(t.nev)} fizetve"${t.fizetve ? " checked" : ""}> ` : "";
+      const gombok = szerk ? `<button type="button" class="ikongomb kicsigomb" data-elof-szerk="${f.sid}|${esc(t.sid)}" title="Szerkesztés" aria-label="${esc(t.nev)} szerkesztése"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>
+        <button type="button" class="ikongomb kicsigomb" data-elof-torol="${f.sid}|${esc(t.sid)}" data-nev="${esc(t.nev)}" title="Törlés" aria-label="${esc(t.nev)} törlése"><ha-icon icon="mdi:delete-outline"></ha-icon></button>` : "";
+      return `<tr><td><b>${esc(t.nev)}</b>${t.szolgaltato ? `<div class="kicsi">${esc(t.szolgaltato)}</div>` : ""}</td>
+        <td class="szam">${ft(t.osszeg_ft)}<div class="kicsi">${ELOF_GYAK[t.gyakorisag] || t.gyakorisag}${t.gyakorisag !== "havi" ? ` · havi ${ft(t.havi_ft)}` : ""}</div></td>
+        <td>${elofMikor(t)}<div class="kicsi">${ELOF_FM[t.fizetesi_mod] || t.fizetesi_mod}</div></td>
+        <td>${pipa}${allapot}${t.kovetkezo_datum ? `<div class="kicsi">következő ${nap(t.kovetkezo_datum)}</div>` : ""}</td>
+        <td class="elofgombok">${gombok}</td></tr>`;
+    });
+    const tabla = tt.length
+      ? `<div class="tablagorgeto elof-gorgeto"><table class="elof"><thead><tr><th>Tétel</th><th class="szam">Összeg</th><th>Esedékes</th><th>Ebben a hónapban</th><th></th></tr></thead><tbody>${sorok.join("")}</tbody></table></div>`
+      : `<div class="nemesedekes">Még nincs tétel. ${szerk ? "Az „Új tétel” gombbal veheted fel (vagy a Beállításokban: Rezsikövető → Tétel hozzáadása)." : "Tételt rendszergazda vehet fel."}</div>`;
+    const dijakNyitva = this._elofDijak?.has(f.sid);
+    const dijak = (f.szamlak || []).filter((x) => x.forras === "tetel" || x.tetel);
+    return `
+      <div class="kartya elofkartya" data-kartya="${f.sid}">${fej}
+        <div class="ket">
+          <div><div class="cimke">Havi díj ${info("A tételek havi átlaga: a negyedéves, féléves és éves díj havi része is benne van.")}</div><div class="ertek">${ft(f.havi_dij)}</div>
+            <div class="kicsi">évente ${ft(f.eves_dij)} · ${tt.length} tétel</div></div>
+          <div><div class="cimke">Ebben a hónapban</div><div class="ertek${fizetendo && !lejart ? " esedekesmajd" : ""}">${ft(fizetve + fizetendo)}</div>
+            <div class="kicsi">fizetve ${ft(fizetve)} · fizetendő ${ft(fizetendo)}${lejart ? ` · <span class="lejart">lejárt ${ft(lejart)}</span>` : ""}</div></div>
+        </div>
+        ${tabla}
+        ${this._elofSzerk?.fsid === f.sid ? this._elofUrlap(f) : ""}
+        ${dijakNyitva && dijak.length ? `<div class="tablagorgeto"><table class="szamlalista"><thead><tr><th>Esedékes</th><th>Tétel</th><th class="szam">Összeg</th><th>Fizetve</th></tr></thead><tbody>
+          ${dijak.map((x) => `<tr data-szamlasor="${f.sid}|${esc(x.sorszam)}"><td>${nap(x.kelte)}</td><td>${esc(x.nev || x.sorszam)}</td><td class="szam">${ft(Number(x.osszeg))}</td><td>${this._fizetesCella(f, x)}</td></tr>`).join("")}
+        </tbody></table></div>` : ""}
+        <div class="gombok">
+          ${dijak.length ? `<button data-elof-dijak="${f.sid}">${dijakNyitva ? "Díjak elrejtése" : "Díjak"}</button>` : ""}
+          ${szerk && this._elofSzerk?.fsid !== f.sid ? `<button class="fo" data-elof-uj="${f.sid}">Új tétel</button>` : ""}
+        </div>
+      </div>`;
+  }
+
+  _elofUrlap(f) {
+    const sz = this._elofSzerk, a = sz.adat || {}, h = sz.hibak || {};
+    const hiba = (k) => (h[k] ? `<div class="kicsi lejart">${ELOF_HIBA[h[k]] || esc(h[k])}</div>` : "");
+    const opc = (tabla, ertek) => Object.entries(tabla).map(([k, v]) => `<option value="${k}"${String(ertek) === k ? " selected" : ""}>${v}</option>`).join("");
+    const mezo = (k, cimke, html) => `<label class="elofmezo"><span>${cimke}</span>${html}${hiba(k)}</label>`;
+    return `<div class="elofurlap" data-elof-urlap="${f.sid}">
+      <div class="cimke">${sz.tsid ? "Tétel módosítása" : "Új tétel"}</div>
+      <div class="elofracs">
+        ${mezo("nev", "Név", `<input data-elof-mezo="nev" value="${esc(a.nev || "")}" placeholder="pl. Lakásbiztosítás">`)}
+        ${mezo("szolgaltato", "Szolgáltató", `<input data-elof-mezo="szolgaltato" value="${esc(a.szolgaltato || "")}">`)}
+        ${mezo("osszeg", "Összeg (Ft)", `<input data-elof-mezo="osszeg" type="number" min="1" step="1" value="${esc(a.osszeg ?? "")}">`)}
+        ${mezo("gyakorisag", "Gyakoriság", `<select data-elof-mezo="gyakorisag">${opc(ELOF_GYAK, a.gyakorisag || "havi")}</select>`)}
+        ${mezo("nap", "Esedékesség napja", `<input data-elof-mezo="nap" type="number" min="1" max="31" step="1" value="${esc(a.nap ?? 1)}">`)}
+        ${(a.gyakorisag || "havi") === "havi" ? "" : mezo("honap", "Esedékesség hónapja", `<select data-elof-mezo="honap"><option value="">–</option>${opc(Object.fromEntries(HONAPNEV.map((n, i) => [String(i + 1), n])), a.honap ?? "")}</select>`)}
+        ${mezo("fizetesi_mod", "Fizetési mód", `<select data-elof-mezo="fizetesi_mod">${opc(ELOF_FM, a.fizetesi_mod || "kartya")}</select>`)}
+      </div>
+      <div class="kicsi">Kártyánál és csoportos beszedésnél az esedékesség napján magától fizetett; átutalásnál a pipával jelölöd. Az összeg módosítása csak a még el nem esett díjat érinti.</div>
+      ${hiba("fiok")}${h._altalanos ? `<div class="kicsi lejart">${esc(h._altalanos)}</div>` : ""}
+      <div class="gombok"><button data-elof-megse="1">Mégse</button><button class="fo" data-elof-ment="1"${sz.fut ? " disabled" : ""}>Mentés</button></div>
+    </div>`;
+  }
+
+  _elofKotes() {
+    this._egyszer("elof", () => {
+      this.shadowRoot.addEventListener("input", (ev) => {
+        const m = ev.target.dataset?.elofMezo;
+        if (m && this._elofSzerk) this._elofSzerk.adat = { ...this._elofSzerk.adat, [m]: ev.target.value };
+      });
+      this.shadowRoot.addEventListener("change", (ev) => {
+        // A gyakoriság váltásakor a hónap mező megjelenik / eltűnik.
+        if (ev.target.dataset?.elofMezo === "gyakorisag" && this._elofSzerk) { this._elofSzerk.adat.gyakorisag = ev.target.value; this._rajzol(); }
+      });
+      this.shadowRoot.addEventListener("click", async (ev) => {
+        const b = ev.target.closest?.("[data-elof-uj], [data-elof-szerk], [data-elof-torol], [data-elof-megse], [data-elof-ment], [data-elof-dijak]");
+        if (!b) return;
+        const d = b.dataset;
+        const fiokKeres = (sid) => (this._adat?.haztartasok || []).flatMap((x) => x.fiokok).find((x) => x.sid === sid);
+        if (d.elofDijak) {
+          this._elofDijak = this._elofDijak || new Set();
+          this._elofDijak.has(d.elofDijak) ? this._elofDijak.delete(d.elofDijak) : this._elofDijak.add(d.elofDijak);
+          this._rajzol();
+        } else if (d.elofUj) {
+          this._elofSzerk = { fsid: d.elofUj, tsid: null, adat: { gyakorisag: "havi", nap: 1, fizetesi_mod: "kartya" }, hibak: {} };
+          this._rajzol();
+          this.shadowRoot.querySelector('[data-elof-mezo="nev"]')?.focus();
+        } else if (d.elofSzerk) {
+          const [fsid, tsid] = d.elofSzerk.split("|");
+          const t = (fiokKeres(fsid)?.tetelek || []).find((x) => x.sid === tsid);
+          if (!t) return;
+          this._elofSzerk = { fsid, tsid, hibak: {}, adat: { nev: t.nev, szolgaltato: t.szolgaltato, osszeg: t.osszeg_ft, gyakorisag: t.gyakorisag,
+            nap: t.nap, honap: t.honap ?? "", fizetesi_mod: t.fizetesi_mod } };
+          this._rajzol();
+        } else if (d.elofMegse) {
+          this._elofSzerk = null;
+          this._rajzol();
+        } else if (d.elofTorol) {
+          const [fsid, tsid] = d.elofTorol.split("|");
+          if (!confirm(`Törlöd ezt a tételt: ${d.nev}?\n\nA már esedékes és a fizetett díjai megmaradnak (előzmény), a még el nem esettek törlődnek.`)) return;
+          b.disabled = true;
+          try {
+            await this._hass.callWS({ type: "hu_rezsi/tetel_torles", entry_id: this._entryId(fsid), tetel_sid: tsid });
+          } catch (e) { alert(e.message || e); }
+          await this._betolt();
+        } else if (d.elofMent) {
+          const sz = this._elofSzerk;
+          if (!sz) return;
+          const a = sz.adat || {};
+          const szam_ = (x) => (x === "" || x == null ? null : Number(x));
+          const adat = { fiok: sz.fsid, szolgaltato: (a.szolgaltato || "").trim(), osszeg: szam_(a.osszeg), gyakorisag: a.gyakorisag || "havi",
+            nap: szam_(a.nap), fizetesi_mod: a.fizetesi_mod || "kartya", ...((a.gyakorisag || "havi") !== "havi" && a.honap ? { honap: Number(a.honap) } : {}) };
+          sz.fut = true; this._rajzol();
+          try {
+            const v = await this._hass.callWS({ type: "hu_rezsi/tetel_ment", entry_id: this._entryId(sz.fsid), ...(sz.tsid ? { tetel_sid: sz.tsid } : {}),
+              nev: (a.nev || "").trim(), adat });
+            if (v.ok) { this._elofSzerk = null; await this._betolt(); return; }
+            sz.hibak = v.hibak || {};
+          } catch (e) {
+            sz.hibak = { _altalanos: e.message || String(e) };
+          }
+          sz.fut = false; this._rajzol();
+        }
+      });
+    });
+  }
+
   _fiok(f) {
+    if (f.teteles) return this._elofKartya(f);
     // A túlfizetés beszámítása a következő számlába (ha van): a kártya több helyén is kell.
     const kovB = f.beszamitas?.szamlak?.[0];
     // A várható díj csempe csak akkor szürke, ha a túlfizetés épp az aktuális időszak számláját fedezi (nem egy korábbi,
@@ -2023,11 +2182,11 @@ class HuRezsiPanel extends HTMLElement {
         <button class="ikongomb pontok" data-menu="${f.sid}" title="Továbbiak" aria-haspopup="menu" aria-expanded="${nyitva}"><ha-icon icon="mdi:dots-vertical"></ha-icon></button>
         ${nyitva ? `<div class="menulista" role="menu">
           ${f.fix_dij ? "" : tetel("osszevetes", "mdi:chart-bar", "Éves összevetés")}
-          ${tetel("folyoszamla", "mdi:book-open-variant-outline", "Folyószámla")}
+          ${f.teteles ? "" : tetel("folyoszamla", "mdi:book-open-variant-outline", "Folyószámla")}
           ${tetel("elozmenyek", "mdi:chart-box-outline", "Előzmények")}
           ${tetel("beallitasok", "mdi:cog-outline", "Beállítások")}
           ${tetel("kapcsolodo", "mdi:information-outline", "Kapcsolódó")}
-          ${!this._admin ? "" : tetel("lezaras", f.megszunt ? "mdi:archive-arrow-up-outline" : "mdi:archive-lock-outline", f.megszunt ? "Lezárás visszavonása" : "Fiók lezárása (végelszámolás)")}
+          ${!this._admin || f.teteles ? "" : tetel("lezaras", f.megszunt ? "mdi:archive-arrow-up-outline" : "mdi:archive-lock-outline", f.megszunt ? "Lezárás visszavonása" : "Fiók lezárása (végelszámolás)")}
         </div>` : ""}
       </div>`;
   }
@@ -5776,6 +5935,26 @@ const STILUS = `
   .minisav { height: 6px; width: 72px; background: var(--divider-color); border-radius: 3px; display: inline-block; vertical-align: middle; }
   .minisav > div { height: 100%; background: var(--primary-color); border-radius: 3px; }
   .minisav.tullepve > div { background: var(--error-color, #db4437); }
+  table.elof .ok { color: var(--success-color, #43a047); font-weight: 500; }
+  table.elof td { vertical-align: top; padding: 6px 4px; border-top: 1px solid var(--divider-color); }
+  table.elof th { text-align: left; font-weight: 500; font-size: 12px; color: var(--secondary-text-color); padding: 4px; }
+  table.elof td.elofgombok { white-space: nowrap; text-align: right; }
+  .kicsigomb { --mdc-icon-size: 18px; padding: 2px; }
+  .egylap .kartya.elofkartya { column-count: 1; }
+  @media (max-width: 600px) {
+    /* keskeny kijelzőn tételenként két oszlop: név | összeg, esedékesség | állapot, alatta a gombok */
+    table.elof thead { display: none; }
+    table.elof tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; border-top: 1px solid var(--divider-color); padding: 6px 0; }
+    table.elof td { border: 0; padding: 0; }
+    table.elof td.szam, table.elof td:nth-child(4) { text-align: right; }
+    table.elof td.elofgombok { grid-column: 1 / -1; }
+    .elof-gorgeto { overflow: visible; }
+  }
+  .elofurlap { border: 1px solid var(--divider-color); border-radius: 10px; padding: 12px; margin: 10px 0; }
+  .elofracs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 12px; margin: 8px 0; }
+  .elofmezo { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .elofmezo span { color: var(--secondary-text-color); font-size: 12px; }
+  .elofmezo input, .elofmezo select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
   .kisgomb { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 14px; border: 1px solid var(--primary-color); background: none; color: var(--primary-color); cursor: pointer; }
   .keskeny .nagyszamok { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
   .keskeny .nagyszamok .nagy { font-size: 26px; }

@@ -725,6 +725,24 @@ A víznél a **Díj a mért fogyasztás szerint** táblázat tételesen mutatja:
 
 ![Szemétszállítás kártya (fix negyedéves díj)](kepek/07_kartya_hulladek.png)
 
+### 7.2a Előfizetések és biztosítások kártyája (2.12.0)
+
+A tételes fiók kártyája nem mér és nem számol díjszabást, ezért fejléc helyett **tétel-táblázatot** mutat:
+
+- **Fent:** a *Havi díj* (a tételek havi átlaga; alatta évente és a tételek száma) és az *Ebben a hónapban* esedékes
+  összeg (fizetve, fizetendő, piros: lejárt).
+- **Táblázat:** tételenként a név és a szolgáltató, az összeg (negyedéves, féléves, évesnél a havi átlag is), az
+  esedékesség (napja, nem havinál a hónapja) és a fizetési mód, majd az e havi állapot: *fizetve* (kártyánál és
+  csoportos beszedésnél „automatikus”, az esedékesség napján), *fizetendő* (dátummal), *lejárt*, vagy *ebben a
+  hónapban nincs*; alatta a következő esedékesség.
+- **Fizetve-pipa:** az átutalásos tétel e havi díja a sor pipájával jelölhető fizetettnek (és visszavonható).
+- **✎ / 🗑:** a tétel módosítása (ugyanazok a mezők, mint a Beállításokban; az új összeg csak a még el nem esett
+  díjat érinti) és törlése (az előzmény megmarad). **Új tétel:** a kártya alján.
+- **Díjak:** a tételekből készült díjak listája hónaponként, fizetve-pipával és a fizetés dátumával.
+
+Keskeny kijelzőn a táblázat tételenként két oszlopba rendeződik. A tételes fiók nem szerepel a Mátrixban és a
+Fogyasztás / Egyenleg / Mérők témában; a Számlák témában a sora az e havi és a 12 havi összeget mutatja.
+
 ### 7.3 A kártya gombjai
 
 | Gomb | Mire jó |
@@ -1254,7 +1272,7 @@ Fejlesztői eszközök → **Műveletek**, vagy automatizálásból. Mindegyik a
 | `hu_rezsi.feluliras` | díj vagy szabály felülírása dátumtól |
 | `hu_rezsi.naplo` | lezárt időszakok, mérők, leolvasások (válaszként) |
 | `hu_rezsi.legolcsobb_ablak` | villanyfióknál a legolcsóbb időablak adott hosszra és határidőig, összefüggően vagy darabolva; `kwh` megadásakor költség és megtakarítás forintban (válaszként) |
-| `hu_rezsi.osszesites` | háztartásonként és fiókonként az eddigi és várható költség, egységárak, hátralévő keret, következő számla, fizetendő és lejárt összeg, 2.10.3-tól a tárgyhónap számlája (`targyho`: az e havi számlák fizetve-e, ill. az e hónapban esedékes, még nem érkezett összeg) (válaszként; az `otthon` mezővel egy háztartásra szűkíthető) – irányítópulthoz, scripthez, más integrációhoz. A 2.10.0-tól a háztartás `eddig_ft` / `varhato_ft` / `esedekes_ft` mezője csak a rezsi, az egyéb kiadás `egyeb_eddig_ft` / `egyeb_varhato_ft` / `egyeb_esedekes_ft` (`null`, ha nincs ilyen fiók); a fizetendő és a lejárt minden fiókra szól; a fiókoknál `kategoria` (`rezsi` / `egyeb`) |
+| `hu_rezsi.osszesites` | háztartásonként és fiókonként az eddigi és várható költség, egységárak, hátralévő keret, következő számla, fizetendő és lejárt összeg, 2.10.3-tól a tárgyhónap számlája (`targyho`: az e havi számlák fizetve-e, ill. az e hónapban esedékes, még nem érkezett összeg), 2.11.1-től az előfizetéses fióknál a tételek (`tetelek`: név, összeg, gyakoriság, esedékesség, fizetve-e) és a havi, ill. éves díj (`havi_dij_ft`, `eves_dij_ft`) (válaszként; az `otthon` mezővel egy háztartásra szűkíthető) – irányítópulthoz, scripthez, más integrációhoz. A 2.10.0-tól a háztartás `eddig_ft` / `varhato_ft` / `esedekes_ft` mezője csak a rezsi, az egyéb kiadás `egyeb_eddig_ft` / `egyeb_varhato_ft` / `egyeb_esedekes_ft` (`null`, ha nincs ilyen fiók); a fizetendő és a lejárt minden fiókra szól; a fiókoknál `kategoria` (`rezsi` / `egyeb`) |
 | `hu_rezsi.csv_export` | CSV a `/config/hu_rezsi/` mappába |
 | `hu_rezsi.v1_import` | átvétel a v1 YAML-csomagból |
 

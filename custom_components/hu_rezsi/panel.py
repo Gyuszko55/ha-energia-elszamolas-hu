@@ -21,8 +21,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 
 from .gaz_atalany import havi_mj
-from .beallitas import elszamolas_mod, fix_dijas, idoszak_mod, kategoria as fiok_kategoria, reszszamlas, tipus as fiok_tipus
-from . import fizetes, kimutatas
+from .beallitas import elszamolas_mod, fix_dijas, idoszak_mod, kategoria as fiok_kategoria, reszszamlas, tetelekbol, tipus as fiok_tipus
+from . import elofizetes, fizetes, kimutatas
 from . import hatarido_ertesites, panel_beallitas
 from . import fioktipusok
 from . import szamlak as szamlak_mod
@@ -30,7 +30,7 @@ from .motor.dijszabas import ELLENORZES_ALLAPOTOK, VALIDALAS_ELSZAMOLAS, VALIDAL
 from .const import (
     OTTHON_BEALLITASOK,
     CONF_A2_CSUCS, CONF_A2_VOLGY, CONF_ALMERO, CONF_FORRAS, CONF_H_NYARI, CONF_H_TELI, CONF_KOZMU, CONF_NAPELEM,
-    CONF_DIJSZABAS, CONF_SZAMLA_MAPPA, DOMAIN, EGYSEG,
+    CONF_DIJSZABAS, CONF_SZAMLA_MAPPA, DOMAIN, EGYSEG, FIOK, TETEL,
 )
 from .ai_tajekoztato import ws_ai_tajekoztato
 from .fejlec import fejlec
@@ -177,6 +177,50 @@ def _tipus_adat(data: dict[str, Any]) -> dict[str, Any]:
     return {k: getattr(t, k) for k in TIPUS_MEZOK}
 
 
+def _szamla_lista(koord: Any, sid: str, tarolt: dict[str, Any], fiz: dict[str, Any]) -> list[dict[str, Any]]:
+    """A fiók számlái a panelnek (a legújabb felül, legfeljebb 24), a fizetési állapottal."""
+    javitas = tarolt.get("szamla_javitas") or {}
+    return sorted(
+        # A lenyíló részletekhez a számla minden tárolt adata (a fájl elérési útja nélkül, csak a neve).
+        ({"sorszam": k, "javitas": javitas.get(k), **{kk: v.get(kk) for kk in (
+            "kelte", "osszeg", "tipus", "kezi", "forras", "fajl", "idoszak", "utolso_valodi_allas", "arszabas",
+            "atalany_mennyiseg", "diktalasi_ablak", "kovetkezo_leolvasas", "kovetkezo_diktalas", "elszamolt_kwh",
+            "elszamolt_gaz", "elszamolt_viz", "kovetkezo_resz_m3", "megjegyzes", "hatarido", "nev", "tetel",
+        )}, "fizetes": fiz.get(k)} for k, v in (koord.javitott_szamlak(sid) if hasattr(koord, "javitott_szamlak") else tarolt.get("szamlak") or {}).items()),
+        key=szamla_sorrend_kulcs, reverse=True,  # felül a legújabb (kelte, időszak vége, sorszám) – a panellal azonos
+    )[:24]
+
+
+def _tetel_fiok_adat(koord: Any, sid: str, sub: Any, a: Any, tarolt: dict[str, Any], device_id: str | None) -> dict[str, Any]:
+    """2.12.0 (07b E4): tételes (előfizetéses) fiók a panelnek – mérő, időszak és díjszámítás nélkül: a tételek, a
+    havi és az éves díj, az e havi esedékesség, a számlák (a tételekből előállítottak) és a fizetési állapot. A mérős
+    fiókok mezői üresen, hogy a panel közös részei (teendők, összesítő) ne akadjanak meg."""
+    fiz = koord.fizetes_allapotok(sid) if hasattr(koord, "fizetes_allapotok") else {}
+    kihagy = szamlak_mod.ervenytelenek(tarolt.get("szamlak") or {})
+    tetelek = list(a.tetelek or []) if a else []
+    st = dict(a.szamla_stat) if a and a.szamla_stat else None
+    if st:
+        st["kovetkezo_datum"] = _iso(st.get("kovetkezo_datum"))
+    return {
+        "sid": sid, "device_id": device_id, "nev": sub.title, "kozmu": sub.data.get(CONF_KOZMU),
+        "tipus": _tipus_adat(sub.data), "kategoria": fiok_kategoria(sub.data), "fix_dij": True, "teteles": True,
+        "hiba": (a.hiba if a else "még nincs adat"),
+        "tetelek": tetelek,
+        "havi_dij": sum(t["havi_ft"] for t in tetelek), "eves_dij": sum(t["eves_ft"] for t in tetelek),
+        "esedekes": {**a.esedekes, "kovetkezo_datum": _iso(a.esedekes["kovetkezo_datum"])} if a and a.esedekes else None,
+        "szamla_stat": st, "utem": a.utem if a else None,
+        "szamlak": _szamla_lista(koord, sid, tarolt, fiz),
+        "fizetes": fizetes.osszesito([x for k, x in fiz.items() if k not in kihagy], date.today()),
+        # a mérős fiókok mezői – itt üresek
+        "almero": False, "napelem_mod": "nincs", "dijszabas": sub.data.get("dijszabas"), "dijszabas_info": None,
+        "almero_idenyben": False, "gaz_atalany": None, "regiszterek": [], "reszszamlas": False, "elszamolas_mod": None,
+        "szenzor": False, "szenzor_allasok": [], "szamlamappa": None, "ismeretlen_fajlok": [], "kezdes": None,
+        "kalibracio": [], "ellenorzes": None, "folyoszamla": None, "ugyfel": None, "leolvasasok": [], "lezart": [],
+        "utolso_allasok": {}, "fuggo": [], "fuggo_elonezet": None, "lemondott_szamlak": [], "auto_rendezett": None,
+        "uton_szamlak": None, "fejlec": None,
+    }
+
+
 def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str, Any]:
     a = (koord.data or {}).get(sid)
     tarolt = koord.tarolo.fiok(sid)
@@ -186,6 +230,8 @@ def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str,
         (e for e in dr.async_entries_for_config_entry(dr.async_get(hass), koord.config_entry.entry_id) if (DOMAIN, sid) in e.identifiers),
         None,
     )
+    if tetelekbol(sub.data):
+        return _tetel_fiok_adat(koord, sid, sub, a, tarolt, eszkoz.id if eszkoz else None)
     kozmu = sub.data.get(CONF_KOZMU)
     adat: dict[str, Any] = {
         "sid": sid,
@@ -416,16 +462,7 @@ def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str,
     napok15 = sorted({x["datum"] for x in leolv}, reverse=True)[:15]
     adat["leolvasasok"] = [x for x in leolv if x["datum"] in napok15 or x.get("tipus") == "kezdo" or x.get("evhatar")]
     fiz = koord.fizetes_allapotok(sid) if hasattr(koord, "fizetes_allapotok") else {}
-    javitas = tarolt.get("szamla_javitas") or {}
-    adat["szamlak"] = sorted(
-        # A lenyíló részletekhez a számla minden tárolt adata (a fájl elérési útja nélkül, csak a neve).
-        ({"sorszam": k, "javitas": javitas.get(k), **{kk: v.get(kk) for kk in (
-            "kelte", "osszeg", "tipus", "kezi", "forras", "fajl", "idoszak", "utolso_valodi_allas", "arszabas",
-            "atalany_mennyiseg", "diktalasi_ablak", "kovetkezo_leolvasas", "kovetkezo_diktalas", "elszamolt_kwh",
-            "elszamolt_gaz", "elszamolt_viz", "kovetkezo_resz_m3", "megjegyzes", "hatarido",
-        )}, "fizetes": fiz.get(k)} for k, v in (koord.javitott_szamlak(sid) if hasattr(koord, "javitott_szamlak") else tarolt.get("szamlak") or {}).items()),
-        key=szamla_sorrend_kulcs, reverse=True,  # felül a legújabb (kelte, időszak vége, sorszám) – a panellal azonos
-    )[:24]
+    adat["szamlak"] = _szamla_lista(koord, sid, tarolt, fiz)
     # A felhasználó jóváhagyásával lemondott várt számlák (a legutóbbi valódi számla utániak; ld. szamla_import).
     lemondott = lemondott_datumok(tarolt)
     adat["lemondott_szamlak"] = [x for x in tarolt.get("lemondott_szamlak") or [] if x.get("kovetkezo_datum") in lemondott]
@@ -486,8 +523,9 @@ def ws_adatok(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
         # 2.10.0: az összesen csak a rezsi; az egyéb kiadás (hitel, lízing, üzemanyag) külön (None: nincs ilyen fiók)
         def osszegek(kat: str) -> dict[str, int]:
             ff = [f for f in fiokok if f.get("kategoria", "rezsi") == kat]
-            return {"eddig": sum(havi(f, "eddig", "eddig") for f in aktiv if f.get("eddig") and f.get("kategoria", "rezsi") == kat),
-                    "varhato": sum(havi(f, "varhato", "havi") for f in aktiv if f.get("varhato") and f.get("kategoria", "rezsi") == kat),
+            # a tételes (előfizetéses) fióknak nincs időszaka: eddig és várható is az e havi esedékes tételek (mint a szenzoroknál)
+            return {"eddig": sum(havi(f, "eddig", "eddig") for f in aktiv if (f.get("eddig") or f.get("teteles")) and f.get("kategoria", "rezsi") == kat),
+                    "varhato": sum(havi(f, "varhato", "havi") for f in aktiv if (f.get("varhato") or f.get("teteles")) and f.get("kategoria", "rezsi") == kat),
                     "esedekes": sum((f.get("esedekes") or {}).get("e_havi_osszesen", 0) for f in ff)
                     + sum(x["osszeg"] for f in ff for x in (f.get("uton_szamlak") or []))}
 
@@ -1101,6 +1139,78 @@ async def ws_sajat_dijak(hass: HomeAssistant, connection: websocket_api.ActiveCo
         connection.send_error(msg["id"], "hiba", str(err))
 
 
+def _tetel_otthon(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> Any:
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
+        connection.send_error(msg["id"], "nincs_otthon", "Nincs ilyen otthon.")
+        return None
+    return entry
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hu_rezsi/tetel_ment", vol.Required("entry_id"): str, vol.Optional("tetel_sid"): vol.Any(str, None),
+    vol.Required("nev"): str, vol.Required("adat"): dict,
+})
+@websocket_api.require_admin  # tételt (alárendelt bejegyzést) hoz létre / módosít: csak rendszergazda
+@websocket_api.async_response
+async def ws_tetel_ment(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """2.12.0: előfizetéses tétel felvétele (tetel_sid nélkül) vagy módosítása a panelről – a HA-űrlappal közös
+    ellenőrzéssel (elofizetes.ervenyesit). Hibás adatnál {ok: False, hibak: {mező: kód}}; a kulcs és a kezdet marad."""
+    from types import MappingProxyType
+
+    from homeassistant.config_entries import ConfigSubentry
+
+    entry = _tetel_otthon(hass, connection, msg)
+    if entry is None:
+        return
+    regi = entry.subentries.get(msg.get("tetel_sid") or "")
+    if msg.get("tetel_sid") and (regi is None or regi.subentry_type != TETEL):
+        connection.send_error(msg["id"], "nincs_tetel", "Nincs ilyen tétel.")
+        return
+    fiok = entry.subentries.get(str(msg["adat"].get("fiok") or ""))
+    nev = msg["nev"].strip()
+    if fiok is None or fiok.subentry_type != FIOK or not tetelekbol(fiok.data):
+        connection.send_result(msg["id"], {"ok": False, "hibak": {"fiok": "fiok_rossz"}})
+        return
+    bemenet = {k: v for k, v in msg["adat"].items() if k in (
+        elofizetes.CONF_FIOK, elofizetes.CONF_SZOLGALTATO, elofizetes.CONF_OSSZEG, elofizetes.CONF_GYAKORISAG,
+        elofizetes.CONF_NAP, elofizetes.CONF_HONAP, elofizetes.CONF_FIZETESI_MOD) and v not in (None, "")}
+    megtart = {k: regi.data[k] for k in (elofizetes.CONF_KULCS, elofizetes.CONF_TOL) if regi is not None and regi.data.get(k)}
+    adat, hibak = elofizetes.ervenyesit(megtart | bemenet, dt_util.now().date())
+    if not nev:
+        hibak["nev"] = "nev_kell"
+    if hibak:
+        connection.send_result(msg["id"], {"ok": False, "hibak": hibak})
+        return
+    if regi is None:
+        hass.config_entries.async_add_subentry(entry, ConfigSubentry(
+            data=MappingProxyType(adat), subentry_type=TETEL, title=nev, unique_id=None))
+    else:
+        hass.config_entries.async_update_subentry(entry, regi, title=nev, data=adat)
+    await entry.runtime_data.tetel_frissites(adat[elofizetes.CONF_FIOK])
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hu_rezsi/tetel_torles", vol.Required("entry_id"): str, vol.Required("tetel_sid"): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_tetel_torles(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """2.12.0: előfizetéses tétel törlése a panelről. A már esedékes és a kézzel fizetett díjai megmaradnak (előzmény),
+    a még el nem esettek a következő számoláskor törlődnek."""
+    entry = _tetel_otthon(hass, connection, msg)
+    if entry is None:
+        return
+    regi = entry.subentries.get(msg["tetel_sid"])
+    if regi is None or regi.subentry_type != TETEL:
+        connection.send_error(msg["id"], "nincs_tetel", "Nincs ilyen tétel.")
+        return
+    hass.config_entries.async_remove_subentry(entry, msg["tetel_sid"])
+    await entry.runtime_data.tetel_frissites(regi.data.get(elofizetes.CONF_FIOK))
+    connection.send_result(msg["id"], {"ok": True})
+
+
 @websocket_api.websocket_command({
     vol.Required("type"): "hu_rezsi/hatarido", vol.Required("entry_id"): str, vol.Required("sid"): str,
     vol.Required("sorszam"): str, vol.Required("hatarido"): vol.Any(str, None),
@@ -1327,6 +1437,8 @@ async def regisztral_panel(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_ai_atvetel)
     websocket_api.async_register_command(hass, ws_szamla_javitas)
     websocket_api.async_register_command(hass, ws_hatarido)
+    websocket_api.async_register_command(hass, ws_tetel_ment)
+    websocket_api.async_register_command(hass, ws_tetel_torles)
     websocket_api.async_register_command(hass, ws_mentesek)
     websocket_api.async_register_command(hass, ws_email_atnezes)
     for parancs in (ws_panel_beallitas, ws_ertesites_proba, ws_postafiok_felismeres, ws_postafiok_hozzaad, ws_email_felderites, ws_email_valasz):

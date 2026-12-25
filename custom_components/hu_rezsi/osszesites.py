@@ -76,15 +76,20 @@ def targyho(koord: Any, sid: str, a: Any, ma: date) -> dict[str, Any] | None:
     except Exception:  # noqa: BLE001 – a fizetési állapot hibája ne vigye el az összesítést
         allapotok = {}
     tarolo = getattr(koord, "tarolo", None)
-    kihagy = szamlak_mod.ervenytelenek((tarolo.fiok(sid).get("szamlak") or {}) if tarolo else {})
+    tarolt_szamlak = (tarolo.fiok(sid).get("szamlak") or {}) if tarolo else {}
+    kihagy = szamlak_mod.ervenytelenek(tarolt_szamlak)
     szamlak = []
     for x in es.get("e_havi_szamlak") or []:
         if x.get("sorszam") in kihagy:
             continue
         al = allapotok.get(x.get("sorszam")) or {}
-        szamlak.append({"kelte": x["kelte"], "osszeg_ft": int(x["osszeg"]), "hatarido": al.get("hatarido"),
-                        "fizetve": bool(al.get("fizetve")), "fizetve_datum": al.get("datum"), "fizetve_forras": al.get("forras"),
-                        "nincs_fizetendo": bool(al.get("nincs_fizetendo")), "lejart": bool(al.get("lejart"))})
+        sor = {"kelte": x["kelte"], "osszeg_ft": int(x["osszeg"]), "hatarido": al.get("hatarido"),
+               "fizetve": bool(al.get("fizetve")), "fizetve_datum": al.get("datum"), "fizetve_forras": al.get("forras"),
+               "nincs_fizetendo": bool(al.get("nincs_fizetendo")), "lejart": bool(al.get("lejart"))}
+        t = tarolt_szamlak.get(x.get("sorszam")) or {}
+        if t.get("forras") == "tetel":  # 2.11.1: előfizetéses tétel – a tétel neve és kulcsa (a kártya tételsoraihoz)
+            sor |= {"nev": t.get("nev"), "tetel": t.get("tetel")}
+        szamlak.append(sor)
     varhato = int(es.get("e_havi_varhato") or 0) + sum(int(x.get("osszeg") or 0) for x in (a.uton_szamlak or []))
     kd = es.get("kovetkezo_datum")
     return {"ho": ma.strftime("%Y-%m"), "szamlak": szamlak, "varhato_ft": varhato,
@@ -136,6 +141,10 @@ def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None, th: dict[str, 
         ki["varhato_eves_egyenleg_ft"] = int(a.egyenleg.varhato_egyenleg)
     if th is not None:
         ki["targyho"] = th
+    if getattr(a, "tetelek", None) is not None:  # 2.11.1: tételes (előfizetéses) fiók – a tételek, a havi és az éves díj
+        ki["tetelek"] = [{k: v for k, v in t.items() if k != "sid"} for t in a.tetelek]
+        ki["havi_dij_ft"] = sum(t["havi_ft"] for t in a.tetelek)
+        ki["eves_dij_ft"] = sum(t["eves_ft"] for t in a.tetelek)
     return ki
 
 

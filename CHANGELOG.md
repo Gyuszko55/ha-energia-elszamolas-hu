@@ -1,5 +1,26 @@
 # Változások
 
+## Rezsikövető 2.12.0 – 2026-12-26
+
+- **Előfizetések a panelen:** a tételes (Előfizetések és biztosítások) fiók kártyája tétel-táblázat: tételenként név,
+  szolgáltató, összeg (gyakoriság, havi átlag), esedékesség és fizetési mód, valamint az e havi állapot (fizetve –
+  kártyánál, beszedésnél „automatikus” –, fizetendő, lejárt, vagy „ebben a hónapban nincs”) és a következő
+  esedékesség. Fölötte a havi díj (évente, tételszám) és az e havi összeg (fizetve, fizetendő, lejárt).
+- **Tétel a panelről:** „Új tétel”, ✎ (módosítás) és 🗑 (törlés) – ugyanazokkal a mezőkkel és ellenőrzéssel, mint a
+  Beállításokban; a mentés után a kártya azonnal frissül. Az átutalásos tétel e havi díja a sorban lévő pipával
+  jelölhető fizetettnek. A „Díjak” gomb a tételekből készült díjak listáját nyitja (fizetve-pipa, dátum).
+- A tételes fiók kimarad a Mátrixból, a Fogyasztás, Egyenleg és Mérők témából, a menüjéből a folyószámla és a
+  lezárás; az Áttekintés esedékes-listáján a tételek neve áll, a csempén „Következő díj”. Keskeny kijelzőn a
+  táblázat tételenként két oszlopba rendeződik.
+
+## Rezsikövető 2.11.1 – 2026-12-26
+
+- **Az összesítésben az előfizetések tételei:** a `hu_rezsi.osszesites` szolgáltatás válaszában az előfizetéses
+  (tételes) fióknál új `tetelek` lista van – tételenként név, szolgáltató, összeg, gyakoriság, esedékesség (e havi,
+  következő), fizetési mód, havi és éves díj, fizetve / lejárt –, mellette a fiók `havi_dij_ft` és `eves_dij_ft`
+  összege. A `targyho.szamlak` tételből készült elemein a tétel neve (`nev`) és kulcsa (`tetel`) is ott van, így egy
+  kártya tételenként írhatja ki az e havi díjakat.
+
 ## Rezsikövető 2.11.0 – 2026-12-26
 
 - **Új fióktípus: Előfizetések és biztosítások** (tételes fiók). A fix díjú előfizetéseket és biztosításokat (streaming,

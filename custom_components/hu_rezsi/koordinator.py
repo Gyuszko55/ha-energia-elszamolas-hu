@@ -426,6 +426,20 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             utem={"szolgaltato": ", ".join(szolg) or None}, tetelek=elofizetes.tetel_lista(tet, allapotok, ma),
         ), valtozott
 
+    async def tetel_frissites(self, fiok_sid: str | None = None) -> None:
+        """2.12.0: tétel-változás (panel) után a tételes fiók(ok) azonnali újraszámolása – a teljes, a mérős fiókok
+        statisztikáit is lekérdező számolás nélkül (az másodpercekig tart). A többit az update listener kérte
+        háttérszámolás hozza."""
+        most = helyi_most()
+        uj, valtozott = dict(self.data or {}), False
+        for sid, sub in self.fiokok().items():
+            if beallitas.tetelekbol(sub.data) and fiok_sid in (None, sid):
+                uj[sid], v = self._tetel_fiok(sid, sub, self.tarolo.fiok(sid), most)
+                valtozott |= v
+        if valtozott:
+            await self.tarolo.ment()
+        self.async_set_updated_data(uj)
+
     def motor_fiok(self, subentry_id: str) -> Fiok:
         sub = self.fiokok()[subentry_id]
         return self._otthon_bazissal(sub, fiok_motorba(dict(sub.data), self.tarolo.fiok(subentry_id)))

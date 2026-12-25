@@ -178,7 +178,7 @@ A háztartáson: **Rezsi eddig összesen**, **Rezsi várható összesen**, **Rez
 | `hu_rezsi.legolcsobb_ablak` | Villanyfiók árgörbéjén a legolcsóbb ablak (`hossz` óra, `hatarido`, `darabolhato`, `kwh`); válaszként kezdés, vége, átlagár, megtakarítás, szakaszok. Görbe: `motor/argorbe.py` (`gorbe`, `legolcsobb`), koordinátor `_argorbe` |
 | Részszámla (2.7.0) | `reszszamla` alárendelt bejegyzés (fiók + számláló-szenzor); számolás `reszszamla_ha.py` (`novekmeny`, `szorzo`, `eredmeny`), a fiókok után, a koordinátor `reszszamla_allapot`-jában |
 | Önfogyasztás, tarifa-ajánló (2.7.0) | `motor/napelem.onfogyasztas`, `betap_ar`; `motor/tarifa_ajanlo.ajanlas` (A1/A2 az órás statisztikán, naponta egyszer, koordinátor `_tarifa_ajanlo`) |
-| `hu_rezsi.osszesites` | Háztartásonként és fiókonként költség, egységárak (kedvezményes / keret feletti), keret, következő számla, fizetendő (válaszként, csak olvas; `otthon` szűrő). 2.10.0: `eddig_ft` / `varhato_ft` / `esedekes_ft` csak a rezsi; új `egyeb_eddig_ft` / `egyeb_varhato_ft` / `egyeb_esedekes_ft` (`null`, ha nincs egyéb fiók); fiókonként `kategoria`; `fizetendo_ft` / `lejart_ft` minden fiókra 2.10.3: fiókonként `targyho` = `osszesites.targyho()`: `{ho, szamlak: [{kelte, osszeg_ft, hatarido, fizetve, fizetve_datum, fizetve_forras, nincs_fizetendo, lejart}], varhato_ft, varhato_datum, elmaradt}` – az `esedekes` `e_havi_szamlak` (stornó/sztornózott nélkül) a `fizetes_allapotok` szerint, `varhato_ft` = `e_havi_varhato` + úton lévő számlák. |
+| `hu_rezsi.osszesites` | 2.11.1: tételes (előfizetéses) fióknál fiókonként `tetelek` (tételenként `kulcs`, `nev`, `szolgaltato`, `osszeg_ft`, `gyakorisag`, `gyakorisag_honap`, `nap`, `honap`, `fizetesi_mod`, `havi_ft`, `eves_ft`, `e_havi`, `esedekes_datum`, `kovetkezo_datum`, `sorszam`, `fizetve`, `fizetve_datum`, `fizetve_forras`, `lejart`; forrás `elofizetes.tetel_lista`), `havi_dij_ft`, `eves_dij_ft`; a `targyho.szamlak` tétel-forrású elemein `nev` és `tetel` (a tétel kulcsa). Háztartásonként és fiókonként költség, egységárak (kedvezményes / keret feletti), keret, következő számla, fizetendő (válaszként, csak olvas; `otthon` szűrő). 2.10.0: `eddig_ft` / `varhato_ft` / `esedekes_ft` csak a rezsi; új `egyeb_eddig_ft` / `egyeb_varhato_ft` / `egyeb_esedekes_ft` (`null`, ha nincs egyéb fiók); fiókonként `kategoria`; `fizetendo_ft` / `lejart_ft` minden fiókra 2.10.3: fiókonként `targyho` = `osszesites.targyho()`: `{ho, szamlak: [{kelte, osszeg_ft, hatarido, fizetve, fizetve_datum, fizetve_forras, nincs_fizetendo, lejart}], varhato_ft, varhato_datum, elmaradt}` – az `esedekes` `e_havi_szamlak` (stornó/sztornózott nélkül) a `fizetes_allapotok` szerint, `varhato_ft` = `e_havi_varhato` + úton lévő számlák. |
 | `hu_rezsi.csv_export` | CSV a `/config/hu_rezsi/` mappába |
 | `hu_rezsi.v1_import` | Átvétel a v1 csomagból (alapból próbafuttatás) |
 | `hu_rezsi.szamla_rogzites` | Kézi számla (kelte, összeg, típus, sorszám, időszak, záró mérőállás, fűtőérték) – mint egy beolvasott; időszak nélkül a kelte előtt zárult, még nem számlázott időszakhoz rendeli |
@@ -196,6 +196,21 @@ A háztartáson: **Rezsi eddig összesen**, **Rezsi várható összesen**, **Rez
 - **Korrekciós leolvasás (2.3.0b6):** `hu_rezsi.leolvasas_rogzites` `korrekcio: true` – csak saját (`kezi`) leolvasás; tárolva `korrekcio: true`, `elszamolasi: false`, `diktalt`/`evkezdet` nélkül, megjegyzés „korrekciós leolvasás”; nem írja felül az aznapi rendes saját leolvasást (hiba), a rendes viszont felülírja az aznapi korrekciósat. `modell.diktalasi_hatarok(minden_leolvasas=True)` kihagyja (nem időszakhatár); a számlálóba és a kalibrációba (`_kalibracio`: minden nem automatikus leolvasás) bekerül. Panel: a Mérőállás ablak `korrekcio` jelölője (`_korrValt`: a többi jelölés tiltva; csak `szenzor_allasok`-os fióknál), a mező alatt a szenzor szerinti állás; mentés után `_korrekcioEredmeny` (újratöltés, amíg az `utolso_allasok` a beírt állást mutatja, ≤ ~15 s) → `_sav` (sáv a panel tetején: eltérés, szorzó előtte → utána). A Részletekben a forrás „korrekció”.
 - **Mobil (2.3.0b4):** `.lapos.keskeny` – tapadó fülsor (`top: 56px`), a fiók lapja a sima kártya (hasábok nélkül), `.mobilemail` (összecsukott e-mailes blokk), `.nagyszamok` két oszlopban.
 - **Delegált figyelők:** `_egyszer(kulcs, fn)` – a shadow-gyökér szintű figyelők egyszer kötődnek (korábban minden `_rajzol` újra bekötötte őket).
+
+## Panel: tételes (előfizetéses) fiók (2.12.0)
+
+- **`hu_rezsi/adatok`:** tételes fióknál (`beallitas.tetelekbol`) a fiókadat `panel._tetel_fiok_adat`-ból jön:
+  `teteles: true`, `fix_dij`, `tetelek` (az `elofizetes.tetel_lista` elemei + `sid`), `havi_dij`, `eves_dij`,
+  `esedekes` (a koordinátor `_tetel_fiok` szerint), `szamla_stat`, `utem`, `szamlak` (`_szamla_lista`, a tétel-forrású
+  díjnál `nev`, `tetel`), `fizetes`; a mérős mezők üresek. Az otthon `osszegek` eddig / várható összegébe a tételes
+  fiók e havi díja is beleszámít.
+- **Websocket (`require_admin`):** `hu_rezsi/tetel_ment` `{entry_id, tetel_sid?, nev, adat}` – a fióknak tételesnek
+  kell lennie (`fiok_rossz`), ellenőrzés `elofizetes.ervenyesit` + `nev_kell`; hibánál `{ok: false, hibak}`, különben
+  új vagy módosított `tetel` subentry (a `kulcs` és `tol` módosításkor marad) és `{ok: true}`. `hu_rezsi/tetel_torles`
+  `{entry_id, tetel_sid}`. Hibakódok: `nincs_otthon`, `nincs_tetel`. Mindkettő után `koord.tetel_frissites(fiok_sid)`:
+  csak a tételes fiók újraszámolása (`_tetel_fiok`, `async_set_updated_data`) – a teljes számolást a subentry-változás
+  update listenere kéri a háttérben. A fizetve-pipa a meglévő `hu_rezsi/fizetes`.
+- **Frontend:** `_elofKartya`, `_elofUrlap`, `_elofKotes` (`rezsi-panel-fo.js`); a hibakódok szövege `ELOF_HIBA`.
 
 ## Panel: automatikus bezárás (integráció szintű beállítás)
 
