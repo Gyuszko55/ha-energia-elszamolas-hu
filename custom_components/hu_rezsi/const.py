@@ -21,6 +21,9 @@ CONF_EMAIL_POSTAFIOKOK = "email_postafiokok"  # a háztartás mely e-mail fiókj
 CONF_EMAIL_FELADOK = "email_feladok"  # feladó címek / domainek (vesszővel)
 CONF_EMAIL_TARGY = "email_targy"  # opcionális: a tárgyban szereplő szó
 CONF_EMAIL_MERO = "email_mero"  # opcionális: a mérő gyári száma (ha egy szolgáltató levelei több fiókot fednek le)
+# 2.10.1: mérő nélküli fióknál a saját azonosító (hitel: szerződésszám, üzemanyagkártya: kártya- vagy ügyfélszám) – az
+# e-mailes megkülönböztetőnek; régebben ugyanez az email_mero mezőben állt (az olvasás azt is elfogadja)
+CONF_AZONOSITO = "azonosito"
 CONF_EMAIL_IRSZ = "email_irsz"  # opcionális: a felhasználási hely irányítószáma (ugyanerre)
 CONF_EMAIL_AUTO = "email_auto"  # tartalom szerinti besorolás: a melléklet beolvasása dönt (mérő, szolgáltató), nem a feladó
 EMAIL_ATNEZES_ORA = 1  # óránként
@@ -32,6 +35,9 @@ PANEL_AUTO_BEZARAS_ALAP = 10
 
 # Fiók (subentry) mezői
 CONF_KOZMU = "kozmu"
+# 2.10.0: beleszámít-e a rezsibe (rezsi | egyeb); hiányában a fióktípus alapértéke (hitel, lízing, üzemanyag: egyeb)
+CONF_KATEGORIA = "kategoria"
+KATEGORIAK = ("rezsi", "egyeb")
 CONF_SZOLGALTATO = "szolgaltato"
 CONF_DIJSZABAS = "dijszabas"
 CONF_DIJSZABAS_TOL = "dijszabas_tol"
@@ -82,9 +88,16 @@ CONF_A2_VOLGY = "a2_volgy_forras"  # A2 völgyidőszaki regiszter (1.8.2) szenzo
 CONF_ELSZAMOLAS_MOD = "elszamolas_mod"  # villany: diktalas | atalany | tavleolvasas
 CONF_SZAMLA_MEROK = "szamla_merok"  # vesszővel elválasztott gyári számok; üres: a mappa minden számlája
 
-EGYSEG = {"villany": "kWh", "gaz": "m³", "viz": "m³", "hulladek": "db", "tavho": "m³", "kozos": "db", "tavkozles": "db", "hitel": "db", "uzemanyag": "db"}  # a mért (óra) egység
-FIX_DIJAS = {"hulladek", "kozos", "tavkozles", "hitel", "uzemanyag"}  # mérő nélküli fiókok: csak havi díj (törlesztő) és számlák
-VALTOZO_OSSZEGU = {"uzemanyag"}  # 2.9.0: mérő nélküli, de a számla összege változó (nincs havidíj, díjváltozás-jelzés, elmaradt számla)
+# A fióktípusok tulajdonságai a fioktipusok.py leírójából (07a M1) – ugyanazzal a tartalommal, mint korábban.
+try:
+    from .fioktipusok import TIPUSOK as _TIPUSOK
+except ImportError:  # tesztek: a csomag HA nélkül, közvetlenül
+    from fioktipusok import TIPUSOK as _TIPUSOK
+
+EGYSEG = {k: t.egyseg for k, t in _TIPUSOK.items()}  # a mért (óra) egység
+FIX_DIJAS = {k for k, t in _TIPUSOK.items() if not t.mert}  # mérő nélküli fiókok: csak havi díj (törlesztő) és számlák
+# 2.9.0: mérő nélküli, de a számla összege változó (nincs havidíj, díjváltozás-jelzés, elmaradt számla)
+VALTOZO_OSSZEGU = {k for k, t in _TIPUSOK.items() if t.osszeg == "valtozo"}
 FIX_DIJSZABASOK = {"gaz/mero_nelkuli"}  # mérő nélküli díjszabás mérős közműnél (gáz átalány: csak gáztűzhely)
 CONF_SZOBASZAM = "szobaszam"  # gáz mérő nélkül: szobaszám (1–4, félszobával)
 CONF_TUZHELY = "tuzhely"  # gáz mérő nélkül: a gáztűzhely fajtája

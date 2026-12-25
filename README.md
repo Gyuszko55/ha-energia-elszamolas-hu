@@ -67,6 +67,7 @@ Minden változás: [CHANGELOG](CHANGELOG.md).
 - **Automatikus kezdőpont:** üresen hagyott kezdőállásnál a szenzor HA-statisztikájából, ennek hiányában a mostani értékéből indul – mesterséges 0 óraállás nélkül.
 - **Hitel, lízing (2.8.0):** a havi törlesztő mint fix összegű fiók; az Euroleasing és más hitelezők melléklet nélküli törlesztő-értesítőjéből e-mailben (összeg, esedékesség).
 - **Üzemanyagkártya (2.9.0):** változó összegű havi gyűjtőszámla; a szabványos Factur-X / ZUGFeRD e-számla (pl. DKV) olvasása, akár zip-mellékletből; liter és átlagos literár.
+- **Rezsi és egyéb kiadás (2.10.0):** a hitel, a lízing és az üzemanyagkártya alapból nem rezsi – külön „Egyéb kiadások” összegben látszik, a Fizetendőben benne van; fiókonként átkapcsolható.
 - **Napelem (kísérleti):** bruttó és szaldó elszámolás – valódi napelemes számlákkal még ellenőrizendő.
 
 ## Telepítés feltételei – mit kell előre telepíteni

@@ -17,7 +17,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
-from .beallitas import fix_dijas
+from .beallitas import fix_dijas, kategoria as fiok_kategoria
 from .const import CONF_KOZMU, DOMAIN, RESZSZAMLA
 
 
@@ -26,11 +26,14 @@ def honapok(a: Any) -> int:
     return max(1, (a.ig.year - a.tol.year) * 12 + a.ig.month - a.tol.month)
 
 
-def haztartas_reszek(koord: Any, fajta: str) -> dict[str, int]:
-    """A háztartás fiókjainak havi része (eddig | varhato | esedekes), fióknév szerint – a háztartás-szenzorok forrása."""
+def haztartas_reszek(koord: Any, fajta: str, kategoria: str | None = "rezsi") -> dict[str, int]:
+    """A háztartás fiókjainak havi része (eddig | varhato | esedekes), fióknév szerint – a háztartás-szenzorok forrása.
+    2.10.0: csak az adott kategória (rezsi | egyeb) fiókjai; None: mind."""
     out: dict[str, int] = {}
     for sid, a in (koord.data or {}).items():
         sub = koord.fiokok().get(sid)
+        if kategoria is not None and (fiok_kategoria(sub.data) if sub else "rezsi") != kategoria:
+            continue
         if fajta == "esedekes":
             uton = sum(x["osszeg"] for x in (a.uton_szamlak or []))
             if a.esedekes or uton:
@@ -58,7 +61,7 @@ def _f(x: Decimal | float | None, jegy: int = 2) -> float | None:
 def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None) -> dict[str, Any]:
     from .sensor import _keret_egyseg, argorbe_attr, keret_mert  # körkörös import nélkül
 
-    ki: dict[str, Any] = {"sid": sid, "nev": sub.title, "kozmu": sub.data.get(CONF_KOZMU)}
+    ki: dict[str, Any] = {"sid": sid, "nev": sub.title, "kozmu": sub.data.get(CONF_KOZMU), "kategoria": fiok_kategoria(sub.data)}
     if fiz:
         ki |= {"fizetendo_ft": fiz["nyitott_ft"], "lejart_ft": fiz["lejart_ft"], "hatarido": fiz["hatarido"],
                "meg_nem_szamlazott_ft": fiz["varhato_ft"]}
@@ -124,12 +127,18 @@ def osszesites(hass: HomeAssistant, otthon: str | None = None, ma: date | None =
                 for f in fiokok:
                     if f["sid"] == rsub.data.get("fiok") and r:
                         f.setdefault("reszszamlak", []).append({"sid": sub_sid, **r})
+        # 2.10.0: az eddig / várható / esedékes csak a rezsi; az egyéb kiadás (hitel, lízing, üzemanyag) külön. A fizetendő,
+        # a lejárt és a határidő minden fiókra szól (a befizetendő számla kategóriától függetlenül befizetendő).
         eddig, varhato, esedekes = (haztartas_reszek(koord, f) for f in ("eddig", "varhato", "esedekes"))
+        van_egyeb = any(fiok_kategoria(sub.data) == "egyeb" for sub in koord.fiokok().values())
+        egyeb = {f: haztartas_reszek(koord, f, "egyeb") for f in ("eddig", "varhato", "esedekes")} if van_egyeb else {}
         hazak.append({
             "entry_id": entry.entry_id, "nev": entry.title,
             "eddig_ft": sum(eddig.values()) if eddig else None,
             "varhato_ft": sum(varhato.values()) if varhato else None,
             "esedekes_ft": sum(esedekes.values()) if esedekes else None,
+            **{f"egyeb_{f}_ft": (sum(egyeb[f].values()) if egyeb.get(f) else (0 if van_egyeb else None))
+               for f in ("eddig", "varhato", "esedekes")},
             "fizetendo_ft": sum(x.get("fizetendo_ft", 0) for x in fiokok),
             "lejart_ft": sum(x.get("lejart_ft", 0) for x in fiokok),
             "kovetkezo_hatarido": min((x["hatarido"] for x in fiokok if x.get("hatarido")), default=None),

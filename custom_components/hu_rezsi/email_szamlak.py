@@ -33,8 +33,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 try:
-    from . import szamlak, outlook_oauth
+    from . import fioktipusok, szamlak, outlook_oauth
 except ImportError:  # a tesztek a csomag mappáját közvetlenül a path-ra teszik
+    import fioktipusok  # type: ignore[no-redef]
     import szamlak  # type: ignore[no-redef]
     import outlook_oauth  # type: ignore[no-redef]
 
@@ -291,7 +292,7 @@ class FiokSzuro:
         return cls(
             sid=sid, nev=nev, mappa=szamla_mappa_ut(config_dir, data.get("szamla_mappa")),
             feladok=lista(data.get("email_feladok")), targy=str(data.get("email_targy") or "").strip(),
-            merok=[m for m in (szamlak.mero_azonosito(x) for x in re.split(r"[,;]+", str(data.get("email_mero") or ""))) if m],
+            merok=[m for m in (szamlak.mero_azonosito(x) for x in re.split(r"[,;]+", sajat_azonosito(data))) if m],
             irszok=re.findall(r"\b\d{4}\b", str(data.get("email_irsz") or "")), kozmu=str(data.get("kozmu") or ""),
             mero_nelkuli=mero_nelkuli_fiok(data),
         )
@@ -855,10 +856,13 @@ class AutoFiok:
         merok |= {v for m in tarolt.get("merok") or [] for v in szamlak.mero_valtozatok(m.get("gyari_szam") or "")}
         pontok = dict(tarolt.get("meresi_pontok") or {})
         merok |= {szamlak.mero_azonosito(m) for v in pontok.values() for m in v or []}
-        beirt = {n for x in re.split(r"[,;]+", str(data.get("email_mero") or "")) if (n := szerzodes_kulcs(x))}
+        beirt = {n for x in re.split(r"[,;]+", sajat_azonosito(data)) if (n := szerzodes_kulcs(x))}
         szerz: set[str] = set(beirt)
-        if not beirt and str(data.get("kozmu") or "") == "hitel":
-            szerz = {n for k in tarolt.get("szamlak") or {} if (n := szerzodes_kulcs(hitel_szerzodes_sorszambol(k)))}
+        if not beirt and (t := fioktipusok.TIPUSOK.get(str(data.get("kozmu") or ""))) is not None and t.azonosito == "szerzodes":
+            # 2.10.1: a rögzített értesítő saját „szerzodes” mezőjéből; a régebbi tételeknél a sorszámból
+            szerz = {n for k, x in (tarolt.get("szamlak") or {}).items()
+                     if (n := szerzodes_kulcs((x or {}).get("szerzodes") if isinstance(x, dict) and (x or {}).get("szerzodes")
+                                              else hitel_szerzodes_sorszambol(k)))}
         return cls(
             sid=sid, nev=nev, mappa=szamla_mappa_ut(config_dir, data.get("szamla_mappa")), kozmu=str(data.get("kozmu") or ""),
             szolgaltato=str(data.get("szolgaltato") or ""), arszabas=ARSZABASOK.get(str(data.get("dijszabas") or "")),
@@ -866,6 +870,12 @@ class AutoFiok:
             irszok=re.findall(r"\b\d{4}\b", str(data.get("email_irsz") or "")), feladok=list(feladok or []),
             mero_nelkuli=mero_nelkuli_fiok(data), szerzodesek=szerz, szerzodes_beirt=bool(beirt),
         )
+
+
+def sajat_azonosito(data: dict[str, Any]) -> str:
+    """2.10.1: a fiók e-mailes megkülönböztetője – az új `azonosito` mező, hiányában a régi `email_mero` (a régi beállítás
+    átírás nélkül működik tovább)."""
+    return str(data.get("azonosito") or data.get("email_mero") or "")
 
 
 def szerzodes_kulcs(x: str | None) -> str:

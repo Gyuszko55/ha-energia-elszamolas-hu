@@ -39,10 +39,12 @@ from pathlib import Path
 import re
 
 from . import dijnet, email_szamlak, szamlak, outlook_oauth as oauth
-from .beallitas import ELSZAMOLAS_MODOK, fix_dijas
+from .beallitas import ELSZAMOLAS_MODOK, fix_dijas, kategoria as fiok_kategoria, tipus as fiok_tipus
 from .gaz_atalany import SZOBASZAMOK, TUZHELYEK
 from .const import (
     CONF_BELSO_HOMERSEKLET,
+    CONF_KATEGORIA,
+    KATEGORIAK,
     CONF_FUTES,
     CONF_KULSO_HOMERSEKLET,
     OTTHON_BEALLITASOK,
@@ -73,8 +75,6 @@ from .const import (
     CONF_SZAMLA_MAPPA,
     CONF_SZAMLA_MEROK,
     DIJNET_MINTA,
-    FIX_DIJAS,
-    VALTOZO_OSSZEGU,
     CONF_DIJSZABAS,
     CONF_DIJSZABAS_TOL,
     CONF_FORRAS,
@@ -112,6 +112,7 @@ from .const import (
     CONF_EMAIL_IRSZ,
     CONF_EMAIL_KUKA,
     CONF_EMAIL_MERO,
+    CONF_AZONOSITO,
     CONF_EMAIL_NAPOK,
     CONF_EMAIL_POSTAFIOKOK,
     CONF_EMAIL_TARGY,
@@ -120,11 +121,12 @@ from .const import (
     CONF_IMAP_SZERVER,
     CONF_JELSZO,
 )
+from . import fioktipusok
 from .tar import dijszabas_tar
 
-KOZMUVEK = ["villany", "gaz", "viz", "tavho", "hulladek", "kozos", "tavkozles", "hitel", "uzemanyag"]
+KOZMUVEK = list(fioktipusok.KOZMUVEK)
 # Területhez kötött díjszabások (MVM árlap): csak ezeknél a szolgáltatóknál (elosztói területen) érhetők el.
-ALAP_DIJSZABAS = {"villany": "villany/a1", "gaz": "gaz/lakossagi", "viz": "viz/dakov", "hulladek": "hulladek/mohu", "tavho": "tavho/hvsz", "kozos": "kozos/tarsashaz", "tavkozles": "tavkozles/elofizetes", "hitel": "hitel/torleszto", "uzemanyag": "uzemanyag/kartya"}
+ALAP_DIJSZABAS = {k: t.alap_dijszabas for k, t in fioktipusok.TIPUSOK.items()}
 TERULETI = {"villany/b_komfort": {"mvm_demasz"}, "villany/b_geo": {"elmu", "elmu_emasz"}}
 # A varázsló összes, díjszabástól/közműtől függő mezője: amit az utolsó bejárás nem kérdezett, az a mentéskor törlődik
 # (pl. A1 → H váltáskor a napelem-beállítás). A Díjnet-mező kivétel: csak akkor látszik, ha van Díjnet-mappa.
@@ -318,6 +320,8 @@ class FiokFlow(ConfigSubentryFlow):
                 hibak["base"] = "felado_kell"
             else:
                 kulcsok = {CONF_EMAIL_POSTAFIOKOK, CONF_EMAIL_AUTO, CONF_EMAIL_FELADOK, CONF_EMAIL_TARGY, CONF_EMAIL_MERO, CONF_EMAIL_IRSZ}
+                if self._azonosito_mezo():
+                    kulcsok.add(CONF_AZONOSITO)  # a régi email_mero ilyenkor az azonosito-ba költözik (előtöltve)
                 self._mutatott |= kulcsok
                 self._adat = {k: v for k, v in self._adat.items() if k not in kulcsok} | {k: v for k, v in lapos.items() if v not in (None, "")}
                 if lapos.get(CONF_EMAIL_POSTAFIOKOK) and not self._adat.get(CONF_SZAMLA_MAPPA):
@@ -351,7 +355,8 @@ class FiokFlow(ConfigSubentryFlow):
         halado = vol.Schema({
             vol.Optional(CONF_EMAIL_FELADOK, **self._javasolt(CONF_EMAIL_FELADOK, javasolt)): TextSelector(),
             vol.Optional(CONF_EMAIL_TARGY, **self._javasolt(CONF_EMAIL_TARGY)): TextSelector(),
-            vol.Optional(CONF_EMAIL_MERO, **self._javasolt(CONF_EMAIL_MERO)): TextSelector(),
+            **({vol.Optional(CONF_AZONOSITO, **self._javasolt(CONF_AZONOSITO, self._adat.get(CONF_EMAIL_MERO))): TextSelector()}
+               if self._azonosito_mezo() else {vol.Optional(CONF_EMAIL_MERO, **self._javasolt(CONF_EMAIL_MERO)): TextSelector()}),
             vol.Optional(CONF_EMAIL_IRSZ, **self._javasolt(CONF_EMAIL_IRSZ)): TextSelector(),
         })
         return vol.Schema({
@@ -360,6 +365,10 @@ class FiokFlow(ConfigSubentryFlow):
             vol.Required(CONF_EMAIL_AUTO, default=bool(auto)): BooleanSelector(),
             vol.Required("halado"): section(halado, {"collapsed": not (kezi and not auto)}),
         })
+
+    def _azonosito_mezo(self) -> bool:
+        """2.10.1: mérő helyett saját azonosító (hitel: szerződésszám, üzemanyagkártya: kártya- vagy ügyfélszám)."""
+        return fiok_tipus(self._adat).azonosito in ("szerzodes", "kartya")
 
     def _kesz(self) -> SubentryFlowResult:
         # A most nem kérdezett, díjszabástól függő mezők régi értéke ne maradjon meg (pl. díjszabás-váltás után).
@@ -425,13 +434,13 @@ class FiokFlow(ConfigSubentryFlow):
             mezok[vol.Required(CONF_TUZHELY, default=self._alap(CONF_TUZHELY, "3_4_langu"))] = SelectSelector(
                 SelectSelectorConfig(options=list(TUZHELYEK), translation_key="tuzhely", mode=SelectSelectorMode.LIST)
             )
-            return vol.Schema(mezok)
+            return vol.Schema(mezok | self._kategoria_mezo())
         if kozmu == "villany" and ds != "villany/d":  # D: mindig távleolvasás (havi idősoros)
             regi = "atalany" if self._adat.get(CONF_FIZETESI_MOD) == "reszszamla" else "diktalas"
             mezok[vol.Required(CONF_ELSZAMOLAS_MOD, default=self._alap(CONF_ELSZAMOLAS_MOD, regi))] = SelectSelector(
                 SelectSelectorConfig(options=list(ELSZAMOLAS_MODOK), translation_key="elszamolas_mod", mode=SelectSelectorMode.LIST)
             )
-        elif kozmu not in FIX_DIJAS:
+        elif fiok_tipus(self._adat).mert:
             mezok[vol.Required(CONF_FIZETESI_MOD, default=self._alap(CONF_FIZETESI_MOD, "fogyasztas_szerint"))] = SelectSelector(
                 SelectSelectorConfig(options=["fogyasztas_szerint", "reszszamla"], translation_key="fizetesi_mod", mode=SelectSelectorMode.LIST)
             )
@@ -450,7 +459,12 @@ class FiokFlow(ConfigSubentryFlow):
             )
         if ds and ds in tar.dijszabasok and _van_keret(tar, ds, set()):
             mezok[vol.Required(CONF_KERET_AKTIV, default=self._alap(CONF_KERET_AKTIV, True))] = BooleanSelector()
-        return vol.Schema(mezok)
+        return vol.Schema(mezok | self._kategoria_mezo())
+
+    def _kategoria_mezo(self) -> dict[Any, Any]:
+        """2.10.0: beleszámít-e a rezsibe – alapból a fióktípus szerint (hitel, lízing, üzemanyag: nem)."""
+        return {vol.Required(CONF_KATEGORIA, default=fiok_kategoria(self._adat)): SelectSelector(
+            SelectSelectorConfig(options=list(KATEGORIAK), translation_key="kategoria", mode=SelectSelectorMode.LIST))}
 
     async def _mero_sema(self) -> vol.Schema:
         kozmu = self._adat[CONF_KOZMU]
@@ -523,7 +537,7 @@ class FiokFlow(ConfigSubentryFlow):
         dn = await self.hass.async_add_executor_job(dijnet.szolgaltatok, Path(self.hass.config.config_dir), DIJNET_MINTA)
         if dn:
             mezok[vol.Optional(CONF_DIJNET, **self._javasolt(CONF_DIJNET))] = SelectSelector(SelectSelectorConfig(options=dn, custom_value=True))
-        if self._adat.get(CONF_KOZMU) not in VALTOZO_OSSZEGU:  # 2.9.1: üzemanyagkártya – az ütem a számlákból (napokban)
+        if fiok_tipus(self._adat).utem == "beallitott":  # 2.9.1: üzemanyagkártya – az ütem a számlákból (napokban)
             mezok[vol.Optional(CONF_SZAMLAZAS_HONAP, **({"description": {"suggested_value": str(self._adat[CONF_SZAMLAZAS_HONAP])}} if self._adat.get(CONF_SZAMLAZAS_HONAP) else {}))] = SelectSelector(
                 SelectSelectorConfig(options=["1", "2", "3", "4", "6", "12"], translation_key="szamlazas_honap")
             )

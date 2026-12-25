@@ -21,6 +21,8 @@ except ImportError:  # tesztek: a csomag HA nélkül, közvetlenül
     from szamla_import import _aktiv
     from szamlak import Meroallas, Szamla, mero_azonosito
 
+# Az AI-feladat sémájának választólistája. A sorrend szándékosan a régi (a „hulladek” a „tavho” előtt): a séma
+# változatlan maradjon. A típusok halmaza a fioktipusok.py-val azonos (teszt: test_fioktipusok).
 KOZMUVEK = ["villany", "gaz", "viz", "hulladek", "tavho", "kozos", "tavkozles", "hitel", "uzemanyag"]
 TIPUSOK = ["resz", "elszamolo", "egyeb", "storno"]
 MODOK = {"leolvasott": "Leol", "diktalt": "Dikt", "becsult": "Becs"}

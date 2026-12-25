@@ -229,3 +229,57 @@ def test_szerzodes_sorszambol():
     assert es.hitel_szerzodes_sorszambol("FV/2025/0001/2027-01-08") == "FV/2025/0001"
     assert es.hitel_szerzodes_sorszambol("torleszto/2027-01-08") == ""
     assert es.hitel_szerzodes_sorszambol("700000000123") == ""
+
+
+# --------------------------------------------------------------------------------------------- 2.10.1: saját azonosító
+
+
+def test_ket_lizingfiok_uj_azonosito_mezovel(tmp_path):
+    """Az új `azonosito` mező (Szerződésszám) ugyanúgy szétválasztja a két lízingfiókot, mint a régi `email_mero`."""
+    fiokok = _ket_lizing(tmp_path, {"azonosito": "FV/2025/0001"}, {"azonosito": "fv/2026/0002"})
+    er = _atnez(tmp_path, fiokok, _lizing_level("FV/2025/0001", "177.424", "<a@x>"), _lizing_level("FV/2026/0002", "60.480", "<b@x>"))
+    assert sorted((x["fiok"], x["adat"]["osszeg"]) for x in er.ertesitok) == [("A", 177424), ("B", 60480)]
+    assert er.nem_besorolhato == []
+
+
+def test_ket_lizingfiok_vegyes_regi_es_uj_mezo(tmp_path):
+    """Az egyik fiók még a régi beállítással (email_mero), a másik már az új mezővel; az új mező az erősebb."""
+    fiokok = _ket_lizing(tmp_path, {"email_mero": "FV/2025/0001"}, {"azonosito": "FV/2026/0002", "email_mero": "FV/2025/0001"})
+    er = _atnez(tmp_path, fiokok, _lizing_level("FV/2025/0001", "177.424", "<a@x>"), _lizing_level("FV/2026/0002", "60.480", "<b@x>"))
+    assert sorted((x["fiok"], x["adat"]["osszeg"]) for x in er.ertesitok) == [("A", 177424), ("B", 60480)]
+
+
+def test_tanulas_a_tetel_szerzodes_mezojebol(tmp_path):
+    """A rögzített tétel saját `szerzodes` mezője a tanulás forrása (a sorszám más is lehet); régi tételnél a sorszám."""
+    a = es.AutoFiok.adatbol("A", "L1", {"kozmu": "hitel"}, {"szamlak": {"KEZI-1": {"szerzodes": "fv/2025/0001"}}}, tmp_path)
+    assert a.szerzodesek == {"FV/2025/0001"} and a.szerzodes_beirt is False
+    b = es.AutoFiok.adatbol("B", "L2", {"kozmu": "hitel"}, {"szamlak": {"FV/2026/0002/2026-12-10": {}}}, tmp_path)
+    assert b.szerzodesek == {"FV/2026/0002"}
+    assert es.sajat_azonosito({"azonosito": "X", "email_mero": "Y"}) == "X"
+    assert es.sajat_azonosito({"email_mero": "Y"}) == "Y" and es.sajat_azonosito({}) == ""
+
+
+def test_ertesito_rogzitesekor_a_szerzodes_a_tetelen(monkeypatch):
+    """Az e-mailes értesítő rögzítésekor a szerződésszám a tételen külön mezőbe kerül."""
+    import asyncio
+    from types import SimpleNamespace
+    from custom_components.hu_rezsi import email_ha
+
+    tarolt = {"szamlak": {}}
+
+    async def ment():
+        return None
+
+    async def frissit():
+        return None
+
+    monkeypatch.setattr(email_ha.persistent_notification, "async_create", lambda *a, **k: None)
+    koord = SimpleNamespace(fiokok=lambda: {"A": SimpleNamespace(title="Lízing")}, tarolo=SimpleNamespace(fiok=lambda sid: tarolt, ment=ment),
+                            async_request_refresh=frissit, _zar=asyncio.Lock())
+    fig = object.__new__(email_ha.EmailFigyelo)
+    fig.koord, fig.hass, fig.entry = koord, None, SimpleNamespace(title="Otthon", entry_id="E")
+    adat = {"sorszam": "FV/2025/0001/2027-01-08", "osszeg": 177424, "kelte": "2026-12-20", "idoszak_tol": "2027-01-01",
+            "idoszak_ig": "2027-01-31", "hatarido": "2027-01-08", "kozmu": "hitel", "szerzodes": "FV/2025/0001"}
+    er = SimpleNamespace(ertesitok=[{"fiok": "A", "fiok_nev": "Lízing", "adat": adat, "kulcs": "k"}], latott={})
+    kesz = asyncio.run(fig._ertesitok(er))
+    assert len(kesz) == 1 and tarolt["szamlak"]["FV/2025/0001/2027-01-08"]["szerzodes"] == "FV/2025/0001"

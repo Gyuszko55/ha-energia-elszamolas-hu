@@ -25,7 +25,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, intent
 from homeassistant.util import dt as dt_util
 
-from . import panel_beallitas as pb
+from . import beallitas, panel_beallitas as pb
 from .const import CONF_KOZMU, DOMAIN
 
 BETOLT_SZOVEG = "A számlák adatai még töltődnek, próbáld újra pár perc múlva."
@@ -121,7 +121,7 @@ def fiokok(hass: HomeAssistant, kozmu: str | None = None) -> list[dict[str, Any]
             if a is None or getattr(a, "megszunt", None):
                 continue
             ki.append({"otthon": e.title, "nev": sub.title, "kozmu": kod, "a": a, "sid": sid, "koord": koord,
-                       "tobb": len(entries) > 1})
+                       "tobb": len(entries) > 1, "kategoria": beallitas.kategoria(sub.data)})
     return ki
 
 
@@ -164,6 +164,20 @@ def kovetkezo_valasz(ff: list[dict[str, Any]], kozmu: str | None, ma: date) -> s
 
 
 def koltseg_valasz(ff: list[dict[str, Any]], kozmu: str | None) -> str:
+    # 2.10.0: közmű nélküli kérdésnél („mennyi a rezsi?”) az összeg csak a rezsi; az egyéb kiadás (hitel, lízing,
+    # üzemanyag) külön mondatban
+    egyeb = [f for f in ff if f.get("kategoria") == "egyeb"] if not kozmu else []
+    if egyeb:
+        rezsi = [f for f in ff if f not in egyeb]
+        sorok = [f"{_nev(f)} eddig {ft_hang(float(f['a'].nyitott.eddig.osszesen_ft))}, várhatóan "
+                 f"{ft_hang(float(f['a'].nyitott.varhato.osszesen_ft))}" for f in egyeb if f["a"].nyitott is not None]
+        eleje = _koltseg_valasz(rezsi, kozmu) if any(f["a"].nyitott is not None for f in rezsi) else ""
+        return (eleje + (" " if eleje else "") + ("Egyéb kiadások, nem rezsi: " + "; ".join(sorok) + "." if sorok else "")).strip() \
+            or f"Ehhez{_kozmu_resz(kozmu)} nincs folyó elszámolási időszak."
+    return _koltseg_valasz(ff, kozmu)
+
+
+def _koltseg_valasz(ff: list[dict[str, Any]], kozmu: str | None) -> str:
     sorok, eddig_ossz, varhato_ossz = [], 0.0, 0.0
     for f in ff:
         ny = f["a"].nyitott

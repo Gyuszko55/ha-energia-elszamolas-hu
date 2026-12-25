@@ -140,7 +140,7 @@ def _fiok(f: dict[str, Any], ma: date) -> dict[str, Any]:
     e, el, k = f.get("egyenleg"), f.get("elszamolas"), f.get("keret")
     utem = f.get("utem") or {}
     return _tisztit({
-        "nev": f["nev"], "kozmu": KOZMU_NEV.get(f.get("kozmu"), f.get("kozmu")), "szolgaltato": utem.get("szolgaltato"),
+        "nev": f["nev"], "kozmu": KOZMU_NEV.get(f.get("kozmu"), f.get("kozmu")), "kategoria": f.get("kategoria", "rezsi"), "szolgaltato": utem.get("szolgaltato"),
         "megszunt": bool(f.get("megszunt")), "hiba": f.get("hiba"),
         "kifizetetlen": {"db": fiz.get("nyitott_db"), "ft": fiz.get("nyitott_ft"), "lejart_db": fiz.get("lejart_db"),
                          "lejart_ft": fiz.get("lejart_ft"), "kovetkezo_hatarido": fiz.get("kovetkezo_hatarido")},
@@ -185,13 +185,18 @@ def adatcsomag(hass: HomeAssistant, entry: Any) -> dict[str, Any]:
     fiokok = [_fiok_adat(hass, koord, sid, sub) for sid, sub in koord.fiokok().items()]
     ho_eleje = ma.replace(day=1).isoformat()
     aktiv = [f for f in fiokok if not (f.get("megszunt") and f["megszunt"]["datum"] < ho_eleje)]
-    esedekes = sum((f.get("esedekes") or {}).get("e_havi_osszesen", 0) for f in aktiv)
+
+    # 2.10.0: a „havi” csak a rezsi; az egyéb kiadás (hitel, lízing, üzemanyag) külön kulcsban, ha van ilyen fiók
+    def havi(ff: list[dict[str, Any]]) -> dict[str, int]:
+        return {"eddig_ft": sum((f.get("eddig") or {}).get("osszeg") or 0 for f in ff),
+                "varhato_ft": sum((f.get("varhato") or {}).get("osszeg") or 0 for f in ff),
+                "e_havi_esedekes_szamlak_ft": sum((f.get("esedekes") or {}).get("e_havi_osszesen", 0) for f in ff)}
+
+    rezsi = [f for f in aktiv if f.get("kategoria", "rezsi") != "egyeb"]
+    egyeb = [f for f in aktiv if f.get("kategoria") == "egyeb"]
     return {
         "ma": ma.isoformat(),
-        "otthon": {"nev": entry.title, "havi": {
-            "eddig_ft": sum((f.get("eddig") or {}).get("osszeg") or 0 for f in aktiv),
-            "varhato_ft": sum((f.get("varhato") or {}).get("osszeg") or 0 for f in aktiv),
-            "e_havi_esedekes_szamlak_ft": esedekes}},
+        "otthon": {"nev": entry.title, "havi": havi(rezsi), **({"egyeb_kiadasok_havi": havi(egyeb)} if egyeb else {})},
         "fiokok": [_fiok(f, ma) for f in aktiv],
     }
 

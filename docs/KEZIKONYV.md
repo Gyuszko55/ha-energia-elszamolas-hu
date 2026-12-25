@@ -1,12 +1,14 @@
 # Rezsikövető – telepítési és kezelési kézikönyv
 
-**Változat:** 2.9.1
+**Változat:** 2.10.1
 **Készítők:** Gyuszko55, Krissz55555
 
 > [!IMPORTANT]
 > A Rezsikövető **tájékoztató jellegű** számítás. Nem helyettesíti a szolgáltató számláját; a valódi összeg mindig a számlán szerepel.
 
 > [!NOTE]
+> **Újdonságok a 2.10.0-ban:** a hitel, a lízing és az üzemanyagkártya alapból **nem rezsi**: a rezsiösszegek (eddig, várható, esedékes) nélkülük számolnak, ők külön, „Egyéb kiadások” összegben látszanak (új szenzorok, külön sor a panelen, „nem rezsi” címke). A Fizetendő továbbra is mindent tartalmaz. Fiókonként átkapcsolható: Elszámolás lépés, „Beleszámít a rezsibe” – lásd [5.4](#54-fizetés-számlázás) és [7.1](#71-a-háztartás-összesítője).
+>
 > **Újdonságok a 2.9.0-ban:** új fióktípus: **Üzemanyagkártya** (változó összegű havi gyűjtőszámla, mérő nélkül; liter és átlagos literár); a szabványos **Factur-X / ZUGFeRD e-számla** olvasása (PDF-be ágyazva vagy XML-ként), és a **zip-mellékletben** érkező számla – lásd [6.7.4](#674-üzemanyagkártya).
 >
 > **Újdonságok a 2.8.0-ban:** új fióktípus: **Hitel, lízing** (havi törlesztő, mérő nélkül), a törlesztő-értesítő e-mailből (Euroleasing; más bank feladó-szűrővel) – lásd [6.7.3](#673-hitel-lízing).
@@ -34,7 +36,7 @@
 3. [Telepítés](#3-telepítés)
 4. [Első beállítás: háztartás és fiókok](#4-első-beállítás-háztartás-és-fiókok)
 5. [A fiók beállításai mezőnként](#5-a-fiók-beállításai-mezőnként)
-6. [Közművenként: villany, H-tarifa, B, B Komfort, B GEO, A2, D, gáz, víz, távhő, szemétszállítás](#6-közművenként)
+6. [Közművenként: villany, H-tarifa, B, B Komfort, B GEO, A2, D, gáz, víz, távhő, szemétszállítás, hitel, üzemanyag; rezsi és egyéb kiadás](#6-közművenként)
 7. [A Rezsikövető panel](#7-a-rezsikövető-panel)
 8. [Mérőállás rögzítése, mérőcsere](#8-mérőállás-rögzítése-mérőcsere)
 9. [Számlák felvitele (Díjnet, feltöltés, kézi, e-mail)](#9-számlák-felvitele)
@@ -233,6 +235,7 @@ A **kézi leolvasás mindig erősebb** a szenzornál: a Rezsikövető a szenzor 
 | **Részszámlák száma évente** | az elszámoló számlán kívül (MVM gáz: 11; DAKÖV: 5 kéthavi részszámla az éves elszámolás mellett). Ha a számla közli a következő leolvasást, a ciklust és a részszámlák számát a program abból veszi |
 | **Részszámla összege** | Ft; ha üres, a legutóbbi részszámla összegét veszi |
 | **Átalány mennyisége havonta** | ha a szolgáltató mennyiséget számláz átalányként (pl. 293 kWh/hó, 11 m³/hó); elsőbbséget élvez az összeggel szemben. Villanynál üresen a legutóbbi számla „következő részszámla becsült mennyisége” érvényes. Teljes hónapban (és 14-étől 14-éig) hónaponként pontosan ennyi jár, a 30 napos hónapban is; csak a nem teljes hónapos időszak napra arányos. |
+| **Beleszámít a rezsibe** (2.10.0, Elszámolás lépés) | *Igen, rezsi* vagy *Nem, egyéb kiadás*. Alapból a hitel, a lízing és az üzemanyagkártya nem rezsi, minden más igen. Az egyéb kiadás a rezsiösszegekből (eddig, várható, esedékes) kimarad, külön „Egyéb kiadások” összegben látszik; a Fizetendő mindkét esetben tartalmazza |
 | **Számlázási ütem** | milyen gyakran jön számla: havonta / kéthavonta / negyedévente / négyhavonta / félévente / évente; üresen a számlákból becsli |
 | **Elszámolási ciklus** | milyen gyakran jön elszámoló számla: félévente (pl. DAKÖV) / évente |
 | **A szolgáltató következő éves leolvasása** (opcionális, tört évnél) | beköltözésnél, új szolgáltatásnál: a szolgáltató éves leolvasásának várható napja (pl. az otthon többi mérőjéé). Az első év **tört év**: a kezdőnaptól eddig tart – ehhez igazodik a „Következő elszámolás”, az átalányos éves egyenleg és a részszámlák száma; a kedvezményes keret a kezdőnaptól napra arányosan jár. Ha a számlán szerepel a következő leolvasás, az erősebb. Legfeljebb 12 hónap + 1 hónap lehet a kezdőnaptól. Ha ennek környékén (±31 nap) rögzítesz egy éves (elszámoló) leolvasást, a megadott dátum teljesültnek számít: a következő éves leolvasás onnan egy év |
@@ -494,17 +497,20 @@ A lakásba a fűtés és a használati melegvíz a távhőszolgáltatótól jön
 - **Közmű: Hitel, lízing (havi törlesztő).** Lakáshitel, autóhitel, lízing, személyi kölcsön. Mérő és fogyasztás nincs, csak a havi törlesztő és az esedékessége. Szolgáltató: Euroleasing, Egyéb bank, hitelező, vagy Egyedi. Egy hitelhez (szerződéshez) egy fiók.
 - **Havi törlesztő:** a fiók kártyáján a **Saját díjak** alatt add meg (Ft/hó). Ha nem adod meg, két azonos összegű értesítő után a Rezsikövető magától átveszi, és értesít róla. Ha később eltér (kamatforduló, előtörlesztés), a kártyán ugyanaz a két gomb jelenik meg, mint a fix díjas fiókoknál: **Ez az új havidíj** vagy **Egyszeri eltérés – rendben**.
 - **Törlesztő-értesítő e-mailből:** a melléklet nélküli értesítőből a fizetendő összeg és az esedékesség kerül a fiókba előírásként (határidővel); azonosítója a szerződésszám és az esedékesség, így egy értesítő csak egyszer kerül be. A bankszámlaszámot és a befizetői azonosítót nem olvassa ki. Az **Euroleasing** feladója (`euroleasing.hu`) ismert: az e-mailes felderítés fiókot ajánl, egy gombnyomással kész. **Más banknál** válaszd az „Egyéb bank, hitelező” szolgáltatót, és az E-mailes számlák lépés kézi szűrőjében add meg a bank feladóját (cím vagy domain). Felismert megfogalmazások: „Fizetendő”, „Esedékes összeg / törlesztőrészlet”, „Törlesztőrészlet”, „Lízingdíj”, „Terhelendő összeg”, illetve „Esedékesség”, „Fizetési határidő”, „Terhelés napja”; a levélben szerepelnie kell a hitel, kölcsön, lízing vagy törlesztő szónak.
-- **Több szerződés ugyanattól a lízingcégtől (pl. két autó):** szerződésenként egy fiók. A 2.9.1-től az értesítők a szerződésszám szerint kerülnek a fiókokba: a fiók beállításában (E-mailes számlák → Haladó) írd be a „Mérő gyári száma vagy szerződésszám” mezőbe a szerződés számát (pl. `FV/2025/12345`; több szám vesszővel). Ha nincs beírva, a fiókba már rögzített értesítők szerződésszáma dönt, az új szerződés a még üres fiókba kerül. Ha a két fiók közül egyiknél sem dönthető el, a levél a panelen a „levelet nem tudtam fiókhoz rendelni” listában látszik (lenyitható: dátum, tárgy, ok), és a beállítás után a következő átnézéskor újra próbálkozik. A korábban rossz fiókba került előírást a fiók számlalistájában kijelölve törölheted, és a jó fiókba kézzel rögzítheted.
+- **Több szerződés ugyanattól a lízingcégtől (pl. két autó):** szerződésenként egy fiók. A 2.9.1-től az értesítők a szerződésszám szerint kerülnek a fiókokba: a fiók beállításában (E-mailes számlák → Haladó) írd be a „Szerződésszám, kártya- vagy ügyfélszám” mezőbe a szerződés számát (pl. `FV/2025/12345`; több szám vesszővel). A 2.10.1 előtt ez a „Mérő gyári száma vagy szerződésszám” mező volt: a már beírt szám így is működik, és a fiók szerkesztésekor előtöltve átkerül az új mezőbe. Ha nincs beírva, a fiókba már rögzített értesítők szerződésszáma dönt, az új szerződés a még üres fiókba kerül. Ha a két fiók közül egyiknél sem dönthető el, a levél a panelen a „levelet nem tudtam fiókhoz rendelni” listában látszik (lenyitható: dátum, tárgy, ok), és a beállítás után a következő átnézéskor újra próbálkozik. A korábban rossz fiókba került előírást a fiók számlalistájában kijelölve törölheted, és a jó fiókba kézzel rögzítheted.
+- **Nem rezsi (2.10.0):** a törlesztő alapból nem számít a rezsibe: a háztartás rezsiösszegei nélküle számolnak, külön „Egyéb kiadások” összegben látszik, a Fizetendőben benne van. Ha mégis a rezsihez számolnád (pl. lakáshitel), a fiók beállításában (Elszámolás lépés) állítsd a „Beleszámít a rezsibe” mezőt *Igen*-re.
 - **Kézzel:** ha a hitelező nem küld értesítőt, a **Saját díjak** alatti havi összeg adja a várható tételt, a befizetés pedig kézzel (vagy a folyószámlán) rögzíthető, mint bármely számláé.
 
 ### 6.7.4 Üzemanyagkártya
 
-- **Közmű: Üzemanyagkártya (havi gyűjtőszámla).** A kártyás tankolásokról havonta jön egy számla; az összege a tankolt mennyiségtől függ. Mérő nincs, havidíj nincs (a kártyán nincs **Saját díjak** gomb), és a kártya nem jelez „díjváltozást” vagy „elmaradt számlát” – tankolás nélküli hónapban nem jön számla. Szolgáltató: DKV Mobility, Egyéb üzemanyagkártya, vagy Egyedi. Számlázási gyakoriságot nem kell megadni: az ütemet a számlák tényleges időköze adja napokban (a DKV kéthetente számláz – „kéthetente számláz (a számlák szerint)”), a 2.9.1-től. A várható következő számla a legutóbbi után ennyi nappal, az utolsó (legfeljebb) három számla átlagával, becslésként.
+- **Közmű: Üzemanyagkártya (havi gyűjtőszámla).** A kártyás tankolásokról havonta jön egy számla; az összege a tankolt mennyiségtől függ. Mérő nincs, havidíj nincs (a kártyán nincs **Saját díjak** gomb), és a kártya nem jelez „díjváltozást” vagy „elmaradt számlát” – tankolás nélküli hónapban nem jön számla. Szolgáltató: DKV Mobility, Egyéb üzemanyagkártya, vagy Egyedi. Számlázási gyakoriságot nem kell megadni: az ütemet a számlák tényleges időköze adja napokban (a DKV kéthetente számláz – „kéthetente számláz (a számlák szerint)”), a 2.9.1-től. A várható következő számla a legutóbbi után ennyi nappal, az utolsó (legfeljebb) három számla átlagával, becslésként. Az első számla után az ütem még „nem ismert” – a második számlától látszik (2.9.2).
 - **Factur-X / ZUGFeRD e-számla:** az EU-s szabványos e-számlát (EN 16931, a PDF-be ágyazott `factur-x.xml`, vagy önálló XML) magától olvassa: sorszám, kelte, fizetési határidő, fizetendő (bruttó), nettó végösszeg, a teljesítések időszaka, és a literben számlázott tételekből a tankolások (nap, termék, liter, bruttó érték). A vevő adatait (név, cím, adószám, kártyaszám) nem tárolja. Jóváíró számla negatív összeggel kerül be. Nem forintos e-számlát nem olvas. Az ilyen számla más szolgáltatónál is felismerhető; tartalom szerinti besorolás (fiókajánlat) a DKV-nál van, más kiállítónál a fiók kézi szűrője (feladó) dönt.
 - **Zip-melléklet:** ha a számla zipben jön (a DKV így küldi: e-számla és tankolási kimutatás), a levélolvasó kibontja, és ha van benne szabványos e-számla, csak azt menti – a kimutatás nem kerül a mappába. Biztonsági korlátok: legfeljebb 10 fájl és 10 MB-os zip, mappában lévő, rejtett, titkosított, gyanúsan tömörített fájlt és zipben zipet nem bont ki.
 - **A kártyán:** a Számlák sorban az utolsó 12 hónap literje és az átlagos literár (bruttó Ft/l); a Részletek alatt a legutóbbi számla tankolásai.
+- **Nem rezsi (2.10.0):** alapból „Egyéb kiadások” között látszik, a rezsiösszegekből kimarad (a Fizetendőben benne van); a fiók beállításában átkapcsolható.
 - **Egyéni vállalkozó:** a fiók a bruttó (fizetendő) összeget követi; a nettó végösszeg a számla adatai között megvan.
 - **DKV:** a feladó (`dkv-mobility.com`) ismert: az e-mailes felderítés fiókot ajánl, egy gombnyomással kész.
+- **Több kártya ugyanattól a kibocsátótól** (2.10.1): kártyánként egy fiók; a fiók beállításában (E-mailes számlák → Haladó) a „Szerződésszám, kártya- vagy ügyfélszám” mezőbe írd be a számlán szereplő kártya- vagy ügyfélszámot: annak a levélnek a számlája kerül ide, amelyben ez szerepel.
 
 ### 6.8 Szigetüzem (kísérleti)
 
@@ -526,6 +532,43 @@ Egy fiók mögötti almérő – fűtés, autótöltő, hőszivattyú, bojler �
 - **Szenzorok:** Fogyasztás, Költség és Részarány a fiók folyó számlázási időszakára. A költség a fiók eddigi átlagárán számol (az időszak eddigi összege alapdíjjal ÷ a mennyiség), így a részszámlák és a maradék együtt kiadják a számlát. Attribútumban a folyó hónap mennyisége és költsége, az átlagár és a következő egység ára (aktuális ár).
 - **Számlálóhibák:** a visszaesés (mérőcsere, nullázás) nem fogyasztás – utána az új állás számít.
 - **Az `osszesites` válaszában** a fiók alatt, `reszszamlak` listában.
+
+### 6.10 Rezsi és egyéb kiadások (2.10.0)
+
+A Rezsikövető minden fiókot számol, de nem mindegyik **rezsi**. A háztartás rezsiösszegei csak a lakás fenntartásának
+rendszeres költségeit tartalmazzák; a többi „egyéb kiadás”, és külön összegben látszik.
+
+| Fióktípus | Alapból |
+|---|---|
+| Villany, gáz, víz, távhő, szemétszállítás, közös költség | rezsi |
+| Internet, TV, telefon | rezsi |
+| Hitel, lízing | egyéb kiadás |
+| Üzemanyagkártya | egyéb kiadás |
+
+**Mi hova számít:**
+
+| Hol | Rezsi | Egyéb kiadás |
+|---|---|---|
+| Panel – áttekintő két nagy száma (esedékes, havi átlag) | igen | nem; alattuk külön sor: „Egyéb kiadások, nem rezsi” |
+| Panel – Témák táblázatainak összegsora | „Rezsi” sor | „Egyéb kiadások” sor |
+| Panel – fiók kártyája | – | „nem rezsi” címke |
+| Szenzorok „Rezsi eddig / várható összesen”, „Rezsi esedékes ebben a hónapban” | igen | nem |
+| Szenzorok „Egyéb kiadások eddig / várható / esedékes ebben a hónapban” | nem | igen (üres, ha nincs ilyen fiók) |
+| **Fizetendő** (panel, indítókártya, szenzor, határidő-értesítés) | igen | **igen** – a befizetendő számla kategóriától függetlenül befizetendő |
+| Hangvezérlés „mennyi a rezsi?” | az összeg | külön mondatban |
+| `hu_rezsi.osszesites` | `eddig_ft`, `varhato_ft`, `esedekes_ft` | `egyeb_eddig_ft`, `egyeb_varhato_ft`, `egyeb_esedekes_ft` |
+
+**Átkapcsolás:** Beállítások → Eszközök és szolgáltatások → Rezsikövető → a fiók → **Újrakonfigurálás** →
+**Elszámolás** lépés → **Beleszámít a rezsibe**: *Igen, rezsi* / *Nem, egyéb kiadás*. Így például egy lakáshitel
+törlesztője a rezsihez számolható, vagy egy fiók (pl. egy nyaraló internete) kivehető belőle. A változás a
+következő számolástól látszik; a tárolt számlák és befizetések nem változnak.
+
+**Frissítés után:** ha a háztartásban van hitel-, lízing- vagy üzemanyagkártya-fiók, a 2.10.0 egyszer értesít arról,
+hogy ezek mostantól külön összegben látszanak. A saját kártyák és automatizmusok, amelyek a „Rezsi … összesen”
+szenzorokat olvassák, ettől kezdve ezek nélkül kapják az összeget.
+
+> [!NOTE]
+> A Rezsikövető háztartási költségkövető. A „rezsi / egyéb kiadás” felosztás a háztartás áttekintését szolgálja; vállalkozási könyvelésre (költséghely, ÁFA-visszaigénylés, céges elszámolás) nem készült, ilyen funkciót nem tervezünk.
 
 ## 7. A Rezsikövető panel
 
@@ -587,6 +630,7 @@ Egy sorra koppintva a fiók lapja nyílik a Fiókok nézetben. Előjel: **plusz*
 
 - **Ebben a hónapban esedékes számlák** – a számlázási ütem szerint ebben a hónapban **kiállított és még várható** számlák összege. Alatta fiókonként: melyik, mikor, mennyi; „késik”, ha egy várt számla elmaradt.
 - **Havi átlag** – az átalány havi része (teljes hónapos időszakban pontosan a havi átalány, a 30 és a 31 napos hónapban ugyanannyi; egyébként napra leosztva, egy átlagos hónapra), illetve a több hónapra számlázott díjak havi része. Ez a „mennyibe kerül egy hónap” átlagosan. Ha a folyó időszak a hónapnál lényegesen rövidebb vagy hosszabb (pl. az éves leolvasás után a diktálásig tartó 15 nap), a díja egy átlagos hónapra arányosítva (az alapdíj egyszer); a kártyán a Várható alatt „havi átlagban kb. …”.
+- **Egyéb kiadások, nem rezsi** (2.10.0, csak ha van ilyen fiók) – a hitel, lízing, üzemanyagkártya (vagy a rezsiből kivett fiók) e havi és havi átlagos összege külön sorban; a fenti két nagy szám ezek nélkül számol. A Témák táblázatainak alján ilyenkor két összegsor van: *Rezsi* és *Egyéb kiadások*; az egyéb fiók kártyáján „nem rezsi” címke.
 - **MVM folyószámla** – ha a legutóbbi MVM-villanyszámlán a fizetendő más tételeket is tartalmaz (lásd 7.1.1), a folyószámla egyenlege a számla kibocsátásakor (mínusz: túlfizetés, neked jár), és ha van talált számlahiba, hogy kijavításuk után várhatóan mennyi lesz (pótszámla: +, reklamáció: −).
 - **Figyelmeztetések** (sárga/kék sávok; piros: lejárt, még nem fizetett számla – ha már fizetted, jelöld a Részletek → Számlák listában): várható keretátlépés, várható ráfizetés az elszámoláskor, elmaradt számla, fel nem ismert számlafájl, **talált számlahibák** (7.1.1), fix díjas fióknál az eltérés a havidíjtól (gombokkal: *Ez az új havidíj* / *Egyszeri eltérés – rendben*, lásd [13.3](#133-ha-a-számla-eltér-a-havidíjtól); ugyanezek a gombok a fiók kártyáján, a figyelmeztetés alatt is), **késő várt számla** (átalány, fix díj, diktálás: „a … közötti várt számla (570 Ft) … óta késik”) – ha a szolgáltató erről soha nem állít ki számlát (pl. sztornózta, és másképp számolta el), a **Nem jön számla – törlés…** gomb megerősítés után törli a becslést: eltűnik a kártyáról, a fejlécből, a folyószámla várható soraiból és az e havi esedékességből; a számlák, befizetések és egyenlegek nem változnak. A következő ütem szerinti számlát továbbra is várja (ha az is elmarad, az is törölhető); ha a törölt időszakról mégis jön számla, ugyanúgy beolvassa, és a következő valódi számla után a törlés hatástalan. **Automatikus rendezés:** ha egy várt számla nem jön meg, de egy későbbi számla valószínűleg elszámolta, a Rezsikövető magától rendezettnek veszi – csak a becslés tűnik el (kártya, fejléc, folyószámla várható sorai), a számlák, befizetések és egyenlegek nem változnak; késő várt számlánál az Áttekintés 30 napig kék tájékoztatóban mutatja („… nem jött meg – egy későbbi számla (sorszám) elszámolta, automatikusan rendezve”); úton lévő, saját számítású számlánál nem, mert arra az időszakra már számla jött (2.4.5). Úton lévő (lezárt, saját számítású) számlánál elég, ha azóta későbbi kelte számla jött a fióknak vagy egy társfióknak; késő várt számlánál (átalány, fix díj, diktálás), ha a várt kelte után jött egy társfiók számlája. Társfiók: a közös folyószámla fiókjai – az MVM-nél a fizetendő a folyószámla szerint, az összes áramfiók összevonva, így egy másik áramfiók számlája is elszámolhatja. Ugyanezért közös a számlázási időszak is: ha az egyik áramfiók diktálás szerint számláz (pl. A1), az átalányos társfiók (pl. H-tarifa) folyó időszaka is a diktálások között tart, és a következő számlája a mért fogyasztás díja. **Egy teendőre koppintva** a panel a fiók kártyájára ugrik, és egy pillanatra kiemeli. A rendezettnek jelölt számlahibák rejtve vannak; a lista alatti *Rendezett számlahibák mutatása* előhozza őket. Ha nincs teendő: „Nincs teendő.”
 
@@ -1140,7 +1184,7 @@ Minden fiók egy **eszköz** a saját entitásaival (az entitásnevek elején a 
 | Szolgáltató, Számlázási ütem, Elszámolási ciklus, Következő elszámolás | szöveges/dátum |
 | Betáplálás, Betáplálás jóváírása, Napelemes egyenleg | napelemes fióknál |
 
-A **háztartás** eszközén: **Rezsi eddig összesen**, **Rezsi várható összesen**, **Rezsi esedékes ebben a hónapban** és **Fizetendő**.
+A **háztartás** eszközén: **Rezsi eddig összesen**, **Rezsi várható összesen**, **Rezsi esedékes ebben a hónapban** és **Fizetendő**. A 2.10.0-tól a három rezsiösszeg csak a rezsi fiókokat tartalmazza; mellettük **Egyéb kiadások eddig**, **Egyéb kiadások várható** és **Egyéb kiadások esedékes ebben a hónapban** (hitel, lízing, üzemanyag, ill. a rezsiből kivett fiókok; értékük üres, ha nincs ilyen fiók). Ha saját kártya vagy automatizmus olvassa a rezsiösszeg-szenzorokat, azok mostantól a hitelt és az üzemanyagot nem tartalmazzák.
 
 **Fizetendő** (pl. `sensor.kertes_haz_fizetendo`, Ft): az otthon **kifizetetlen számláinak összege** – pontosan az, amit az indítókártya nagy „Fizetendő” száma mutat (a legutóbbi 90 napban esedékes, nem fizetett, nem stornózott számlák; lásd 7.6). Ha minden rendezve: 0. A HA újraindulása után, amíg a Rezsikövető a Díjnet-fizetéseket be nem olvasta, nincs értéke („ismeretlen”), hogy egy már kifizetett számla ne látsszon tartozásnak. Attribútumai:
 
@@ -1151,6 +1195,7 @@ A **háztartás** eszközén: **Rezsi eddig összesen**, **Rezsi várható össz
 | `kovetkezo_hatarido` | a legközelebbi fizetési határidő (dátum) |
 | `meg_nem_szamlazott` | esedékes, de még nem számlázott becsült összeg (Ft) – a kártyán sárga dőlt |
 | `fiokok` | fiókonkénti bontás: `{fiók neve: {fizetendo, lejart, meg_nem_szamlazott}}` (csak a nem nulla fiókok) |
+| `kategoriak` | 2.10.0: `{rezsi: {fizetendo, lejart}, egyeb: {fizetendo, lejart}}` – a Fizetendő minden fiókot tartalmaz, itt rezsi/egyéb bontásban |
 
 Példa – értesítés, ha van lejárt számla:
 
@@ -1209,7 +1254,7 @@ Fejlesztői eszközök → **Műveletek**, vagy automatizálásból. Mindegyik a
 | `hu_rezsi.feluliras` | díj vagy szabály felülírása dátumtól |
 | `hu_rezsi.naplo` | lezárt időszakok, mérők, leolvasások (válaszként) |
 | `hu_rezsi.legolcsobb_ablak` | villanyfióknál a legolcsóbb időablak adott hosszra és határidőig, összefüggően vagy darabolva; `kwh` megadásakor költség és megtakarítás forintban (válaszként) |
-| `hu_rezsi.osszesites` | háztartásonként és fiókonként az eddigi és várható költség, egységárak, hátralévő keret, következő számla, fizetendő és lejárt összeg (válaszként; az `otthon` mezővel egy háztartásra szűkíthető) – irányítópulthoz, scripthez, más integrációhoz |
+| `hu_rezsi.osszesites` | háztartásonként és fiókonként az eddigi és várható költség, egységárak, hátralévő keret, következő számla, fizetendő és lejárt összeg (válaszként; az `otthon` mezővel egy háztartásra szűkíthető) – irányítópulthoz, scripthez, más integrációhoz. A 2.10.0-tól a háztartás `eddig_ft` / `varhato_ft` / `esedekes_ft` mezője csak a rezsi, az egyéb kiadás `egyeb_eddig_ft` / `egyeb_varhato_ft` / `egyeb_esedekes_ft` (`null`, ha nincs ilyen fiók); a fizetendő és a lejárt minden fiókra szól; a fiókoknál `kategoria` (`rezsi` / `egyeb`) |
 | `hu_rezsi.csv_export` | CSV a `/config/hu_rezsi/` mappába |
 | `hu_rezsi.v1_import` | átvétel a v1 YAML-csomagból |
 

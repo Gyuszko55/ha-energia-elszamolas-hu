@@ -104,7 +104,10 @@ const info = (html) =>
 const elojelFt = (x) => (x === null || x === undefined ? "–" : `<span class="${x < 0 ? "minusz" : x > 0 ? "plusz" : ""}">${x < 0 ? "−" : x > 0 ? "+" : ""}${ft(Math.abs(x))}</span>`);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const IKON = { villany: "mdi:flash", gaz: "mdi:fire", viz: "mdi:water", tavho: "mdi:radiator", hulladek: "mdi:trash-can-outline", kozos: "mdi:office-building-outline", tavkozles: "mdi:router-wireless", hitel: "mdi:bank-outline", uzemanyag: "mdi:gas-station-outline" };
-const ELOIRAS = new Set(["kozos", "hitel"]); // 2.8.0: számla helyett előírás (közös költség, hitel/lízing törlesztő)
+// 07a M3: számla helyett előírás (közös költség, hitel/lízing törlesztő) – a fióktípus leírójából
+const eloiras = (f) => f?.tipus?.bizonylat === "eloiras";
+// 2.10.0: nem rezsi (egyéb kiadás) – hitel, lízing, üzemanyag alapból; fiókonként átkapcsolható
+const nemRezsi = (f) => f?.kategoria === "egyeb";
 const KOZMU = { villany: "Villany", gaz: "Gáz", viz: "Víz", tavho: "Távhő", hulladek: "Hulladékszállítás", kozos: "Közös költség", tavkozles: "Internet, TV, telefon", hitel: "Hitel, lízing", uzemanyag: "Üzemanyag" };
 const TOBBHAVI = { 2: "Kéthavi", 3: "Negyedéves", 4: "Négyhavi", 6: "Félévi", 12: "Éves" };
 const CSAT = { vetelezes: "", h_teli: "H téli", h_nyari: "H nyári", zona_csucs: "A2 csúcs", zona_volgy: "A2 völgy", almero: "almérő", betaplalas: "betáplálás" };
@@ -707,11 +710,12 @@ class HuRezsiPanel extends HTMLElement {
         <div class="hnev">${esc(h.nev)}</div>
         <div class="nagyszamok">
           <div><div class="cimke">Ebben a hónapban esedékes számlák ${info("A számlázási ütem szerint ebben a hónapban kiállított és még várható számlák összege.")}</div><div class="nagy">${ft(h.osszesen.esedekes)}</div>${(() => {
-            const b = h.fiokok.reduce((t, f) => t + (f.esedekes?.e_havi_varhato || 0) + (f.uton_szamlak || []).reduce((u, x) => u + x.osszeg, 0), 0);
+            const b = h.fiokok.filter((f) => !nemRezsi(f)).reduce((t, f) => t + (f.esedekes?.e_havi_varhato || 0) + (f.uton_szamlak || []).reduce((u, x) => u + x.osszeg, 0), 0);
             return b ? `<div class="kicsi esedekesmajd">ebből ~${ft(b)} még nem érkezett (becslés)</div>` : "";
           })()}</div>
           <div><div class="cimke">Havi átlag ${info("Az átalány napra leosztott része, illetve a több hónapra számlázott díjak (víz) havi része. A hónapnál rövidebb vagy hosszabb időszak (pl. az éves leolvasás után a diktálásig) díja egy átlagos hónapra arányosítva. A fix díjas szemétszállítás csak az esedékesség hónapjában szerepel, a teljes számlaösszeggel.")}</div><div class="nagy masodlagos">${ft(h.osszesen.varhato)}</div></div>
         </div>
+        ${h.osszesen.egyeb ? `<div class="egyebsor"><ha-icon icon="mdi:wallet-outline"></ha-icon><span><b>Egyéb kiadások, nem rezsi:</b> ebben a hónapban ${ft(h.osszesen.egyeb.esedekes)} · havi átlag ${ft(h.osszesen.egyeb.varhato)} <span class="kicsi">· ${esc(h.fiokok.filter(nemRezsi).map((f) => f.nev).join(" · "))}</span></span>${info("A hitel, a lízing és az üzemanyagkártya alapból nem számít rezsinek: a fenti összegekben nincs benne, itt külön látszik. A Fizetendő mindent tartalmaz. Fiókonként a beállításban (Elszámolás: „Beleszámít a rezsibe”) átkapcsolható.")}</div>` : ""}
         ${h.hianyzo_szenzorok ? `<div class="banner szenzorhiany">${h.hianyzo_szenzorok} használt szenzor nem található ebben a rendszerben (pl. visszaállítás után) – ezek a fiókok nem kapnak mérést. ${this._hass?.user?.is_admin ? `<button type="button" class="linkgomb" data-szenzorok="${h.entry_id}">Szenzorok hozzárendelése ›</button>` : ""}</div>` : ""}
         ${(() => {
           // Mobilon az e-mailes blokk összecsukva (hibánál, futó keresésnél nyitva).
@@ -865,8 +869,9 @@ class HuRezsiPanel extends HTMLElement {
     c.meres = fix ? { s: "na", t: "nincs mérő", r: "Fix díj: a számla összege nem a fogyasztástól függ." }
       : f.szenzor ? { s: "ok", t: "szenzor", r: "Saját szenzor méri folyamatosan; a számla és a leolvasások igazítják (korrekciós szorzó)." }
       : { s: "becs", t: "leolvasás", r: "Nincs szenzor: a fogyasztás a rögzített leolvasások közti napi átlagból becsülve. Diktálás vagy a következő számla pontosítja." };
-    c.mod = fix ? { s: "ok", t: f.kozmu === "kozos" ? "előírás" : f.kozmu === "hitel" ? "törlesztő" : f.kozmu === "uzemanyag" ? "tankolás szerint" : "fix díj",
-        r: f.kozmu === "uzemanyag" ? "A havi gyűjtőszámla összege a tankolt mennyiségtől függ: nincs havidíj." : "Az összeg időszakonként azonos (a díjszabás vagy az előírás szerint)." }
+    // 07a M3: a mód-címke a fióktípus leírójából (a mérő nélküli gázátalánynál nincs: „fix díj”)
+    c.mod = fix ? { s: "ok", t: f.tipus?.mod_felirat || "fix díj",
+        r: f.tipus?.mod_magyarazat || "Az összeg időszakonként azonos (a díjszabás vagy az előírás szerint)." }
       : mod === "diktalas" ? { s: "ok", t: "diktálás szerint", r: "Minden számla a diktált (leolvasott) állás szerint számol el: a két diktálás közti fogyasztás díja." }
       : resz && f.diktalas_szerint ? { s: "ok", t: "diktálás szerint", sub: "átalány helyett", r: "Átalányos szerződés, de a következő számla a diktált (ill. a közös számlázási időszak szerinti) mért fogyasztás díja." }
       : resz ? { s: "ata", t: "átalány", r: "A szolgáltató az átalányt számlázza; a tényleges fogyasztás különbsége az éves elszámoláskor rendeződik." }
@@ -1048,17 +1053,23 @@ class HuRezsiPanel extends HTMLElement {
     const td = (x) => x;
     const ossz = (arr) => { const v = arr.filter((x) => typeof x === "number"); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
     const ures = (c) => c === "" || c === "–" || c == null;
+    // 2.10.0: összegsor – egyéb (nem rezsi) fiók esetén rezsi- és egyéb-részösszeg; fn: fióklista → összegsor-cellák
+    const labok = (lista, fn) => {
+      const e = lista.filter(nemRezsi);
+      return e.length ? [["Rezsi", fn(lista.filter((f) => !nemRezsi(f)))], ["Egyéb kiadások", fn(e)]] : [["Összesen", fn(lista)]];
+    };
     const tabla = (fej, sorok, lab = null, megj = "") => {
       const megjegyzes = megj ? `<div class="kicsi temamegj">${megj}</div>` : "";
+      const labs = !lab ? [] : Array.isArray(lab[0]) && typeof lab[0][0] === "string" && Array.isArray(lab[0][1]) ? lab : [["Összesen", lab]];
       const nyit = (f) => `data-lapra="${esc(f.sid)}" data-entry="${esc(h.entry_id)}" title="${esc(f.nev)} – megnyitás a Fiókok nézetben"`;
       if (this._nezetMod() === "mobil")
         return `<div class="temakartyak">${sorok.map(({ f, cellak }) => `<div class="temakartya" role="button" tabindex="0" ${nyit(f)}>
             <div class="tkfej">${ikon(f)}<div><b>${esc(f.nev)}</b>${tagSor(f)}</div><ha-icon class="tknyil" icon="mdi:chevron-right"></ha-icon></div>
             <div class="tkracs">${fej.map((n, i) => (ures(cellak[i]) ? "" : `<div class="tkc">${n || ""}</div><div class="tkv">${cellak[i]}</div>`)).join("")}</div></div>`).join("")}
-          ${lab ? `<div class="temakartya osszes"><div class="tkfej"><b>Összesen</b></div><div class="tkracs">${fej.map((n, i) => (ures(lab[i]) ? "" : `<div class="tkc">${n}</div><div class="tkv">${lab[i]}</div>`)).join("")}</div></div>` : ""}</div>${megjegyzes}`;
+          ${labs.map(([nev, l]) => `<div class="temakartya osszes"><div class="tkfej"><b>${nev}</b></div><div class="tkracs">${fej.map((n, i) => (ures(l[i]) ? "" : `<div class="tkc">${n}</div><div class="tkv">${l[i]}</div>`)).join("")}</div></div>`).join("")}</div>${megjegyzes}`;
       return `<div class="tablagorgeto"><table class="tematabla"><thead><tr><th>Fiók</th>${fej.map((x) => `<th>${x}</th>`).join("")}</tr></thead>
         <tbody>${sorok.map(({ f, cellak }) => `<tr ${nyit(f)}><td class="tfiok">${ikon(f)}${esc(f.nev)}${tagSor(f)}</td>${cellak.map((c) => `<td class="szam">${c}</td>`).join("")}</tr>`).join("")}</tbody>
-        ${lab ? `<tfoot><tr><td>Összesen</td>${lab.map((c) => `<td class="szam">${c ?? ""}</td>`).join("")}</tr></tfoot>` : ""}</table></div>${megjegyzes}`;
+        ${labs.length ? `<tfoot>${labs.map(([nev, l]) => `<tr><td>${nev}</td>${l.map((c) => `<td class="szam">${c ?? ""}</td>`).join("")}</tr>`).join("")}</tfoot>` : ""}</table></div>${megjegyzes}`;
     };
     const eredeti = h.fiokok.filter((f) => !f.hiba || tema === "merok");
     // Számlák, fogyasztás: az MVM-áramfiókok egy sorban. Az egyenleg saját csoportosítást használ, a mérők tarifánként maradnak.
@@ -1075,8 +1086,8 @@ class HuRezsiPanel extends HTMLElement {
           td(ft(f.esedekes?.e_havi_osszesen ?? null)), td(u ? `${ft(Number(u.osszeg))} <span class="kicsi">${nap(u.kelte)}</span>` : "–"),
           td(s ? `${ft(s.eves_osszeg)} <span class="kicsi">(${s.eves_db} db)</span>` : "–"), td(e && e.osszeg != null ? elojelFt(-e.osszeg) : "–")]);
       });
-      const lab = [ft(ossz(fiokok.map(kov))), "", ft(ossz(fiokok.map((f) => f.esedekes?.e_havi_osszesen))), "", ft(ossz(fiokok.map((f) => f.szamla_stat?.eves_osszeg))),
-        elojelFt(ossz(fiokok.map((f) => (f.fejlec?.egyenleg?.osszeg != null ? -f.fejlec.egyenleg.osszeg : null))))];
+      const lab = labok(fiokok, (ff) => [ft(ossz(ff.map(kov))), "", ft(ossz(ff.map((f) => f.esedekes?.e_havi_osszesen))), "", ft(ossz(ff.map((f) => f.szamla_stat?.eves_osszeg))),
+        elojelFt(ossz(ff.map((f) => (f.fejlec?.egyenleg?.osszeg != null ? -f.fejlec.egyenleg.osszeg : null))))]);
       return tabla(["Következő számla", "Várható kelte", "Ebben a hónapban", "Utolsó számla", "Utolsó 12 hónap", "Folyószámla"], sorok, lab,
         "Folyószámla: plusz = túlfizetés (a következő számlákon beszámítják), mínusz = fizetendő.");
     }
@@ -1094,7 +1105,7 @@ class HuRezsiPanel extends HTMLElement {
             return `<div class="minisav${q.felhasznalt > q.osszes ? " tullepve" : ""}"><div style="width:${Math.min(100, (100 * q.felhasznalt) / q.osszes)}%"></div></div><div class="kicsi">${esc(t.nev)}: ${szam(Math.round(q.felhasznalt))} / ${szam(q.osszes, q.egyseg)}</div>`;
           }).join("") || "–") : kar != null ? `<div class="minisav${kr.felhasznalt > kr.osszes ? " tullepve" : ""}"><div style="width:${kar}%"></div></div><div class="kicsi">${szam(Math.round(kr.felhasznalt))} / ${szam(kr.osszes, kr.egyseg)}</div>` : "–")]);
       });
-      const lab = ["", "", "", ft(ossz(fiokok.map((f) => (f.fix_dij ? null : f.eddig?.osszeg)))), "", ft(ossz(fiokok.map(varhatoDij))), "", ""];
+      const lab = labok(fiokok, (ff) => ["", "", "", ft(ossz(ff.map((f) => (f.fix_dij ? null : f.eddig?.osszeg)))), "", ft(ossz(ff.map(varhatoDij))), "", ""]);
       return tabla(["Folyó időszak", "Eltelt", "Fogyasztás eddig", "Díj eddig", "Várható fogyasztás", "Várható díj", "Napi átlag", "Kedvezményes keret"], sorok, lab,
         "Mérő nélküli (fix díjas) fióknál nincs időarányos fogyasztás és díj – havi, negyedéves díj; a várható díj az időszak díja.");
     }
@@ -1351,7 +1362,7 @@ class HuRezsiPanel extends HTMLElement {
           <button type="button" data-emailvalasz="${esc(h.entry_id)}|kerdes|${esc(k.id)}|egyik_sem">Egyik sem</button></div></div>`).join("") : "";
     const ajanlatok = this._admin ? (e.ajanlatok || []).map((a) => `<div class="emailkartya" role="group" aria-label="Ajánlat">
         <div class="ekcim"><ha-icon icon="mdi:file-plus-outline"></ha-icon><b>${esc(a.targy || a.nev)} találtam, de nincs ilyen fiók.</b></div>
-        <div class="kicsi">${pelda(a) || esc(KOZMU_T[a.kozmu] || "")}${!["tavkozles", "hitel", "uzemanyag"].includes(a.kozmu) ? " – a fiók-varázsló előtöltve nyílik (a mérő adatait ott kell megadni)." : " – a fiók egy gombnyomással elkészül, a számlák ide jönnek."}</div>
+        <div class="kicsi">${pelda(a) || esc(KOZMU_T[a.kozmu] || "")}${!a.egy_gombos ? " – a fiók-varázsló előtöltve nyílik (a mérő adatait ott kell megadni)." : " – a fiók egy gombnyomással elkészül, a számlák ide jönnek."}</div>
         <div class="gombok ekgombok"><button type="button" class="fo" data-emailvalasz="${esc(h.entry_id)}|ajanlat|${esc(a.id)}|letrehoz">Fiók létrehozása</button>
           <button type="button" data-emailvalasz="${esc(h.entry_id)}|ajanlat|${esc(a.id)}|nem_kell">Nem kell</button></div></div>`).join("") : "";
     return `<div class="emailblokk"><div class="emailfej"><ha-icon icon="mdi:email-search-outline"></ha-icon><span>Számlák e-mailből</span>${gomb}</div>
@@ -1475,7 +1486,7 @@ class HuRezsiPanel extends HTMLElement {
   _esedekesLista(h) {
     const sorok = h.fiokok.filter((f) => (f.esedekes && f.esedekes.e_havi_osszesen > 0) || f.uton_szamlak?.length).map((f) => {
       const e = f.esedekes || { e_havi_szamlak: [], e_havi_varhato: 0 };
-      const kiallitott = e.e_havi_szamlak.map((x) => `${nap(x.kelte)}: ${ft(x.osszeg)} (${ELOIRAS.has(f.kozmu) ? "előírás" : "kiállítva"})`);
+      const kiallitott = e.e_havi_szamlak.map((x) => `${nap(x.kelte)}: ${ft(x.osszeg)} (${eloiras(f) ? "előírás" : "kiállítva"})`);
       const varhato = e.e_havi_varhato > 0 ? [`<span class="esedekesmajd">${nap(e.kovetkezo_datum)} körül kb. ${ft(e.e_havi_varhato)}${e.elmaradt ? " – késik" : ""}</span>`] : [];
       const uton = (f.uton_szamlak || []).map((x) => `<span class="esedekesmajd">${nap(x.kezdet || x.tol)} – ${nap(x.ig)}: ${x.levonva && !x.osszeg ? "nincs fizetendő (túlfizetésből)" : `kb. ${ft(x.osszeg)}`} (még nem érkezett)</span>`);
       return `<li><b>${esc(f.nev)}</b>: ${[...kiallitott, ...varhato, ...uton].join(", ")}</li>`;
@@ -1537,7 +1548,7 @@ class HuRezsiPanel extends HTMLElement {
     const inaktiv = sz && !sz.esedekes_most ? " inaktiv" : "";
     const szIdo = sz ? `${nap(sz.tol)} – ${nap(elozoNap(sz.ig))}` : "";
     // Utólagos számlázás: a számla hónapjában a megelőző (lezárt) időszak számlája esedékes.
-    const szamlaSzoveg = sz ? (sz.kiallitott ? `${ELOIRAS.has(f.kozmu) ? "előírva" : "kiállítva"} ${nap(sz.szamla_datum)}` : `várható ${nap(sz.szamla_datum)} körül`) : "";
+    const szamlaSzoveg = sz ? (sz.kiallitott ? `${eloiras(f) ? "előírva" : "kiállítva"} ${nap(sz.szamla_datum)}` : `várható ${nap(sz.szamla_datum)} körül`) : "";
     if (["aktualis", "reszleges"].includes(f.kezdes?.mod))
       blokkok.push(`<div class="nemesedekes">A költségkövetés kezdete: ${nap(f.kezdes.datum)} (a szenzor akkori értéke). Korábbi mérőállással – a fiók beállításaiban a kezdőnap és az óraállás – az időszak visszamenőleg is kiszámítható.</div>`);
     const viz = f.kozmu === "viz";
@@ -1842,7 +1853,7 @@ class HuRezsiPanel extends HTMLElement {
     if (f.szamla_stat) {
       const s = f.szamla_stat;
       blokkok.push(`
-        <div class="sor"><div><div class="cimke">${ELOIRAS.has(f.kozmu) ? "Előírások" : "Számlák"}</div>
+        <div class="sor"><div><div class="cimke">${eloiras(f) ? "Előírások" : "Számlák"}</div>
           <div class="kicsi">utolsó 12 hónap ${ft(s.eves_osszeg)} (${s.eves_db} db) · ${f.esedekes?.szunetel
             ? `<span class="esedekesmajd">következő számla nem várható (a számlázás szünetel)</span>`
             : f.esedekes?.elmaradt
@@ -1859,15 +1870,15 @@ class HuRezsiPanel extends HTMLElement {
     return `
       <div class="kartya" data-kartya="${f.sid}">
         <div class="kfej"><ha-icon icon="${ikon}"></ha-icon>
-          <div><div class="knev">${esc(f.nev)}${f.atalany || f.reszszamlas ? ' <span class="cimkeszalag atalany">átalány</span>' : ""}</div><div class="kicsi">${KOZMU[f.kozmu] || ""}${f.fejlec ? "" : ` · ${idoszak}`}${f.aktualis_ar && !f.fix_dij ? ` · ${szam(f.aktualis_ar)} Ft/${esc(egyseg)}` : ""}</div>
+          <div><div class="knev">${esc(f.nev)}${f.atalany || f.reszszamlas ? ' <span class="cimkeszalag atalany">átalány</span>' : ""}${nemRezsi(f) ? ' <span class="cimkeszalag nemrezsi" title="Nem számít a rezsibe (egyéb kiadás); a Fizetendőben benne van">nem rezsi</span>' : ""}</div><div class="kicsi">${KOZMU[f.kozmu] || ""}${f.fejlec ? "" : ` · ${idoszak}`}${f.aktualis_ar && !f.fix_dij ? ` · ${szam(f.aktualis_ar)} Ft/${esc(egyseg)}` : ""}</div>
 </div>${this._menu3(f)}</div>
         ${this._fejlec(f)}
         ${this._utemInfo(f)}
         ${blokkok.join("")}
         <div class="gombok">
           <button data-reszlet="${f.sid}">${nyitva ? "Kevesebb" : "Részletek"}</button>
-          ${f.device_id && this._admin ? `<button data-szamla="${f.sid}">${ELOIRAS.has(f.kozmu) ? "Új előírás" : "Új számla"}</button>` : ""}
-          ${this._admin && !f.megszunt && ((f.fix_dij && !f.gaz_atalany && f.kozmu !== "uzemanyag") || f.kozmu === "viz") ? `<button data-sajatdij="${f.sid}" title="A saját (település, edényméret szerinti) díjaid">Saját díjak</button>` : ""}
+          ${f.device_id && this._admin ? `<button data-szamla="${f.sid}">${eloiras(f) ? "Új előírás" : "Új számla"}</button>` : ""}
+          ${this._admin && !f.megszunt && ((f.fix_dij && !f.gaz_atalany && f.tipus?.havidij) || f.kozmu === "viz") ? `<button data-sajatdij="${f.sid}" title="A saját (település, edényméret szerinti) díjaid">Saját díjak</button>` : ""}
           ${!f.fix_dij && f.device_id && !f.megszunt ? `<button class="fo" data-leolvas="${f.sid}">Mérőállás</button>` : ""}
         </div>
         ${nyitva ? this._reszletek(f) : ""}
@@ -1935,6 +1946,7 @@ class HuRezsiPanel extends HTMLElement {
     const elso = [esc(u.szolgaltato || "")];
     if (f.kozmu === "kozos") elso.push("havi előírás a közös képviselő kimutatása szerint (számla nincs)");
     else if (u.szamlazas_honap) elso.push(`${UTEM[u.szamlazas_honap] || u.szamlazas_honap + " havonta"} számláz`);
+    else if (u.utem_ismeretlen) elso.push("az ütem a második számla után derül ki");
     else if (u.szamlazas_nap) elso.push(`${u.szamlazas_nap >= 13 && u.szamlazas_nap <= 16 ? "kéthetente" : u.szamlazas_nap >= 6 && u.szamlazas_nap <= 8 ? "hetente" : `kb. ${u.szamlazas_nap} naponta`} számláz (a számlák szerint)`);
     if (f.elszamolas_mod) elso.push(ELSZ_MOD[f.elszamolas_mod]);
     if (!f.fix_dij) elso.push(`elszámolás ${UTEM[u.elszamolas_honap] || ""}`);
@@ -5617,6 +5629,9 @@ const STILUS = `
   .figyszoveg { color: var(--warning-color, #ff9800); }
   .joszoveg { color: var(--success-color, #4caf50); }
   .cimkeszalag.atalany { background: var(--info-color, #039be5); }
+  .cimkeszalag.nemrezsi { background: var(--secondary-text-color, #727272); }
+  .egyebsor { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; font-size: 13px; color: var(--secondary-text-color); }
+  .egyebsor ha-icon { --mdc-icon-size: 18px; flex: none; }
   .cimkeszalag { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: var(--warning-color, #ff9800); color: #fff; margin-left: 4px; }
   .gombok { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: auto; }
   button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 18px; cursor: pointer; border: 1px solid var(--divider-color);

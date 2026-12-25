@@ -540,13 +540,18 @@ def _honap_mulva(d: date, honap: int) -> date:
 
 def szamla_statisztika(tarolt: dict[str, Any], ma: date, fix_dij: bool = False, honap: int | None = None,
                        idenyes: list[int] | None = None, szamla_dij: Decimal | None = None,
-                       valtozo: bool = False) -> dict[str, Any] | None:
+                       valtozo: bool = False, elmaradt_jelzes: bool | None = None,
+                       atlag_osszeg: bool | None = None) -> dict[str, Any] | None:
     """Az utolsó 12 hónap számláinak összege, és a következő számla várható napja és összege
     (a beállított számlázási gyakoriság, ennek híján a legutóbbi számlák szokásos időköze alapján). Figyelmeztet
     díjváltozásra és elmaradt számlára. idenyes: idényes díjnál (pl. üdülő hulladékdíja) a díjköteles hónapok – a
     díjmentes időszakra nem jön számla, a következő a következő idényben. valtozo (2.9.0, üzemanyagkártya): mérő nélküli,
     de változó összegű számlák – nincs díjváltozás- és elmaradt-számla-jelzés (tankolás nélküli hónapban nem jön számla),
-    a következő számla összege az utolsó (legfeljebb) három átlaga; a literben számlázott tételekből „uzemanyag”."""
+    a következő számla összege az utolsó (legfeljebb) három átlaga; a literben számlázott tételekből „uzemanyag”.
+    07a M2: a `valtozo` két külön kapcsolója – `elmaradt_jelzes` (díjváltozás- és elmaradt-számla-jelzés) és
+    `atlag_osszeg` (a következő összeg az utolsó három átlaga); megadva ezek döntenek, különben a `valtozo`."""
+    jelez = (not valtozo) if elmaradt_jelzes is None else elmaradt_jelzes
+    atlag = valtozo if atlag_osszeg is None else atlag_osszeg
     # A számla saját (bruttó) értéke – nem a fizetendő: az MVM közös folyószámláján a fizetendő egy másik fiók
     # jóváírását / túlfizetését is tartalmazhatja (pl. H-számla 22 607 Ft, fizetendő −25 522 Ft).
     # A stornó és az általa sztornózott számla kimarad (az újra kiállított számít).
@@ -582,7 +587,7 @@ def szamla_statisztika(tarolt: dict[str, Any], ma: date, fix_dij: bool = False, 
         tol, ig = (szamlak[i][2] or [None, None])[:2]
         return (_d(ig) - _d(tol)).days if tol and ig else None
 
-    if valtozo:
+    if not jelez:
         pass  # változó összegű gyűjtőszámla: az eltérés nem díjváltozás
     elif fix_dij and szamla_dij:
         # Ismert havidíjnál (× számlázási hónapok) a legutóbbi számla ehhez mérve: egyszeri tétel (kiszállás, munkadíj)
@@ -605,13 +610,13 @@ def szamla_statisztika(tarolt: dict[str, Any], ma: date, fix_dij: bool = False, 
         while kovetkezo.isoformat() in lemondott:
             n += 1
             kovetkezo = _honap_mulva(sz[-1][0], honap * n) if not idenyes else _honap_mulva(alap, honap * (n - 1))
-    if kovetkezo and (ma - kovetkezo).days > 21 and not valtozo:
+    if kovetkezo and (ma - kovetkezo).days > 21 and jelez:
         figy.append(f"elmaradt számla: {kovetkezo.isoformat()} körül kellett volna jönnie")
     return {
         "eves_osszeg": int(sum(eves, Decimal(0))),
         "eves_db": len(eves),
         "kovetkezo_datum": kovetkezo,
-        "kovetkezo_osszeg": int(sum((v for _d, v in sz[-3:]), Decimal(0)) / len(sz[-3:])) if valtozo else int(sz[-1][1]),
+        "kovetkezo_osszeg": int(sum((v for _d, v in sz[-3:]), Decimal(0)) / len(sz[-3:])) if atlag else int(sz[-1][1]),
         "idokoz_nap": idokoz,
         "figyelmeztetes": "; ".join(figy) or None,
         "dij_elteres": dij_elteres,

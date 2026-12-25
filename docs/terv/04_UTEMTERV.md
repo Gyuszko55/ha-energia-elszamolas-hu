@@ -107,6 +107,20 @@ szabályok nyilvános forrásokból jönnek, és valódi számlákkal kell majd 
 - **Felület és beállítás (2.1.0):** dinamikus varázsló – külön „Elszámolás” lépés csak a díjszabáshoz tartozó kérdésekkel, területi díjszabás-ellenőrzés, díjszabás-váltáskor a már nem érvényes mezők törlése.
 - **Dokumentáció:** telepítési és kezelési kézikönyv (`docs/KEZIKONYV.md`), nyomtatható képes útmutató.
 
+## Fióktípusok (2026-12, `07_FIOKTIPUSOK.md`, `07a_FIOKTIPUSOK_MEGVALOSITAS.md`)
+
+| Lépés | Tartalom | Állapot |
+|---|---|---|
+| M0 | Tesztek a CI-ban | ✅ PR #3 |
+| M1 | `fioktipusok.py` leíró tábla | ✅ PR #4 |
+| M2 | Python: névre elágazás helyett képesség | ✅ PR #5 |
+| M3 | Panel: a leíró a websocket-válaszban | ✅ PR #6 |
+| M4 | Rezsi és egyéb kiadás (2.10.0) + Ház és rezsi kártya (Energia-ütemező 1.5.2) | ✅ PR #7 (ütemező #25) |
+| M5 | Saját azonosító mező (2.10.1) | ✅ PR #8 |
+| M6 | Dokumentáció | ✅ |
+
+Kiadás: előbb az Energia-ütemező 1.5.2 (a kártya visszafelé kompatibilis), utána a Rezsikövető 2.10.x.
+
 ## Kiadás előtt hátra
 
 | # | Teendő |
@@ -114,7 +128,7 @@ szabályok nyilvános forrásokból jönnek, és valódi számlákkal kell majd 
 | K1 | **Párhuzamos futás kiértékelése:** a v1 és a Rezsikövető októberi hónapzárásának összevetése (2026-11-01 után), utána az élő átállás és a v1 kivezetése |
 | K2 | ~~Díjak ellenőrzése a hivatalos forrásokkal~~ – kész (2026-10-03): MVM villany-árlap (VE_Lakossági_Árak_2025/1), gáz-árlap (Gáz_2026/2), gázátalány (Átalány_országos_2023/1), D kereskedői díj (HVEKD1) |
 | K3 | Napelem: számlateszt a valódi szaldós számlából, bruttó számla beszerzése, „kísérleti” jelzés levétele (N3) |
-| K4 | Képernyőképek mintaadatokkal (a kézikönyvben és a képes útmutatóban most valódi adatok vannak), GitHub megosztási kép feltöltése |
+| K4 | Képernyőképek mintaadatokkal (a kézikönyvben és a képes útmutatóban most valódi adatok vannak); ~~GitHub megosztási kép feltöltése~~ – kész (2026-11-10): kék kép (`docs/brand/ikon_kek.svg` ikonnal), a README-ben a cím előtt ugyanez az ikon |
 | K5 | Minimális HA-verzió rögzítése (a `hacs.json` 2025.6-ot mond; a beépített ikonhoz és az alárendelt bejegyzésekhez újabb kell), elavult HA-hívás cseréje (`device_registry.async_get_device`) |
 | K6 | Angol fordítás kiegészítése (a magyar teljes, az angol részleges) |
 | K7 | Fejlesztői tároló → nyilvános tároló, béta kiadás HACS-ban, majd `1.0` és jelentkezés a HACS alapértelmezett listájára |

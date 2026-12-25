@@ -21,9 +21,10 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 
 from .gaz_atalany import havi_mj
-from .beallitas import elszamolas_mod, fix_dijas, idoszak_mod, reszszamlas
+from .beallitas import elszamolas_mod, fix_dijas, idoszak_mod, kategoria as fiok_kategoria, reszszamlas, tipus as fiok_tipus
 from . import fizetes, kimutatas
 from . import hatarido_ertesites, panel_beallitas
+from . import fioktipusok
 from . import szamlak as szamlak_mod
 from .motor.dijszabas import ELLENORZES_ALLAPOTOK, VALIDALAS_ELSZAMOLAS, VALIDALAS_HMKE, VALIDALAS_SZAMLA
 from .const import (
@@ -167,6 +168,15 @@ def _h_idenyszuro(leolv: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [x for x in leolv if id(x) not in kihagy]
 
 
+TIPUS_MEZOK = ("kategoria", "mert", "osszeg", "utem", "bizonylat", "havidij", "mod_felirat", "mod_magyarazat")
+
+
+def _tipus_adat(data: dict[str, Any]) -> dict[str, Any]:
+    """A fióktípus leírójának a panelnek szóló része (07a M3)."""
+    t = fiok_tipus(data)
+    return {k: getattr(t, k) for k in TIPUS_MEZOK}
+
+
 def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str, Any]:
     a = (koord.data or {}).get(sid)
     tarolt = koord.tarolo.fiok(sid)
@@ -182,6 +192,10 @@ def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str,
         "device_id": eszkoz.id if eszkoz else None,
         "nev": sub.title,
         "kozmu": kozmu,
+        # 07a M3: a fióktípus leírója – a panel ebből dönt, nem a típus nevéből
+        "tipus": _tipus_adat(sub.data),
+        # 2.10.0: rezsi | egyeb (a fiók beállítása, hiányában a típus alapértéke)
+        "kategoria": fiok_kategoria(sub.data),
         "fix_dij": fix_dijas(sub.data),
         "almero": bool(sub.data.get(CONF_ALMERO)),
         "napelem_mod": sub.data.get(CONF_NAPELEM, "nincs"),
@@ -468,8 +482,16 @@ def ws_adatok(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
         # számla) igen, amíg meg nem érkezik.
         ho_eleje = date.today().replace(day=1).isoformat()
         aktiv = [f for f in fiokok if not (f.get("megszunt") and f["megszunt"]["datum"] < ho_eleje)]
-        eddig = sum(havi(f, "eddig", "eddig") for f in aktiv if f.get("eddig"))
-        varhato = sum(havi(f, "varhato", "havi") for f in aktiv if f.get("varhato"))
+
+        # 2.10.0: az összesen csak a rezsi; az egyéb kiadás (hitel, lízing, üzemanyag) külön (None: nincs ilyen fiók)
+        def osszegek(kat: str) -> dict[str, int]:
+            ff = [f for f in fiokok if f.get("kategoria", "rezsi") == kat]
+            return {"eddig": sum(havi(f, "eddig", "eddig") for f in aktiv if f.get("eddig") and f.get("kategoria", "rezsi") == kat),
+                    "varhato": sum(havi(f, "varhato", "havi") for f in aktiv if f.get("varhato") and f.get("kategoria", "rezsi") == kat),
+                    "esedekes": sum((f.get("esedekes") or {}).get("e_havi_osszesen", 0) for f in ff)
+                    + sum(x["osszeg"] for f in ff for x in (f.get("uton_szamlak") or []))}
+
+        rezsi = osszegek("rezsi")
         # A szolgáltató közös folyószámlája (MVM: egy ügyfél minden villany-fiókja egy számlán): a legutóbbi számla
         # szerinti egyenleg, és ha a talált (nyitott) számlahibákat kijavítják, a várható egyenleg.
         # Csak a közös folyószámla fiókjai (más szolgáltató – pl. a víz – számláján közölt egyenleg nem ez).
@@ -487,8 +509,7 @@ def ws_adatok(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
             "frissitve": _iso(koord.last_update_success_time) if hasattr(koord, "last_update_success_time") else None,
             # Esedékes: a számlázási ütem szerinti e havi számlák + a még meg nem érkezett (úton lévő) számlák.
             # A lezárt fiók végszámlája (fix díjnál esedékességként) az esedékes összegben marad.
-            "osszesen": {"eddig": eddig, "varhato": varhato, "esedekes": sum((f.get("esedekes") or {}).get("e_havi_osszesen", 0) for f in fiokok)
-                         + sum(x["osszeg"] for f in fiokok for x in (f.get("uton_szamlak") or []))},
+            "osszesen": rezsi | {"egyeb": osszegek("egyeb") if any(f.get("kategoria") == "egyeb" for f in fiokok) else None},
             "fiokok": fiokok,
             # Szigetüzemi rendszerek (kísérleti): csak kWh, a rezsiösszegbe nem számít.
             "szigetek": [koord.sziget_allapot[sid] for sid in koord.config_entry.subentries if sid in getattr(koord, "sziget_allapot", {})],
@@ -526,7 +547,8 @@ def fiok_fizetendok(koord: Any, ma: date) -> list[dict[str, Any]]:
         fiz = koord.fizetes_allapotok(sid) if hasattr(koord, "fizetes_allapotok") else {}
         kihagy = szamlak_mod.ervenytelenek(szamlak)  # stornó + sztornózott
         o = fizetes.osszesito([x for k, x in fiz.items() if k not in kihagy], ma)
-        fiokok.append({"sid": sid, "nev": sub.title, "kozmu": sub.data.get(CONF_KOZMU), "megszunt": bool(a and a.megszunt),
+        fiokok.append({"sid": sid, "nev": sub.title, "kozmu": sub.data.get(CONF_KOZMU), "kategoria": fiok_kategoria(sub.data),
+                       "megszunt": bool(a and a.megszunt),
                        "nyitott_ft": o["nyitott_ft"], "nyitott_db": o["nyitott_db"], "lejart_ft": o["lejart_ft"],
                        "lejart_db": o["lejart_db"], "hatarido": o["kovetkezo_hatarido"],
                        # Esedékes, de még nem számlázott (a panelen sárga dőlt „még nem érkezett”): az e havi várható
@@ -675,7 +697,7 @@ def ws_szamla_kimutatas(hass: HomeAssistant, connection: websocket_api.ActiveCon
         connection.send_error(msg["id"], "nincs_otthon", "Nincs ilyen otthon.")
         return
     koord = entry.runtime_data
-    sorrend = {"villany": 0, "gaz": 1, "viz": 2, "tavho": 3, "hulladek": 4, "kozos": 5, "tavkozles": 6, "hitel": 7, "uzemanyag": 8}
+    sorrend = {k: t.sorrend for k, t in fioktipusok.TIPUSOK.items()}
     fiokok = []
     for sid, sub in koord.fiokok().items():
         tarolt = koord.tarolo.fiok(sid)

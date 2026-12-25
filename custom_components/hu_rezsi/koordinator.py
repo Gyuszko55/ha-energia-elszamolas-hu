@@ -24,8 +24,6 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_TERMELES,
-    FIX_DIJAS,
-    VALTOZO_OSSZEGU,
     CONF_KOV_EVES,
     CONF_DIJSZABAS,
     CONF_GYARI_SZAM,
@@ -1039,7 +1037,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                     valtozott |= await self._szamlak_feldolgozasa(sid, sub, tarolt)
                 except Exception as err:  # noqa: BLE001 – a számlamappa hibája ne állítsa meg a számolást
                     _LOGGER.warning("%s: számlamappa hiba: %s", sub.title, err)
-            elif sub.data.get(CONF_KOZMU) == "hitel":
+            elif beallitas.tipus(sub.data).mappa_nelkul_tanul:
                 # 2.8.0: a hitel/lízing fiók számlamappa nélkül is él (e-mailes értesítők, kézi előírások) – a havi
                 # törlesztőt ilyenkor is a rögzített értesítőkből tanulja.
                 valtozott |= self._fix_dij_tanul(sid, sub, tarolt)
@@ -1428,7 +1426,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         periodus = int(sub.data.get(CONF_SZAMLAZAS_HONAP) or 0) or None
         # 2.9.1: változó összegű gyűjtőszámla (üzemanyagkártya) – az ütem a számlák tényleges időköze napokban (a DKV
         # kéthetente számláz), nem a beállított hónap; a várható összeg az utolsó számlák átlaga.
-        valtozo = sub.data.get(CONF_KOZMU) in VALTOZO_OSSZEGU
+        valtozo = beallitas.tipus(sub.data).utem == "szamlakbol"
         utem_nap, valtozo_atlag = valtozo_utem(tarolt) if valtozo else (None, None)
         if valtozo:
             periodus = None
@@ -1561,8 +1559,9 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             szamlazasi_e["diktalt"] = True
         utem = {
             "szolgaltato": (self.tar.szolgaltatok.get(sub.data.get(CONF_SZOLGALTATO)) or {}).get("nev") or sub.data.get(CONF_SZOLGALTATO),
-            "szamlazas_honap": None if utem_nap else periodus or (esedekes_e or {}).get("periodus_honap"),
-            **({"szamlazas_nap": utem_nap} if utem_nap else {}),
+            "szamlazas_honap": None if valtozo else periodus or (esedekes_e or {}).get("periodus_honap"),
+            # 2.9.2: változó összegű fióknál (üzemanyagkártya) egy számlából még nem ismert az ütem – nem „havonta”
+            **({"szamlazas_nap": utem_nap} if utem_nap else {"utem_ismeretlen": True} if valtozo else {}),
             "elszamolas_honap": ciklus,
             "kovetkezo_elszamolas": (
                 leolvasas if leolvasas and leolvasas >= most.date() - timedelta(days=31)
@@ -1638,11 +1637,12 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
                     szamla_statisztika(
                         tarolt, most.date(), fix_dij=beallitas.fix_dijas(sub.data),
                         honap=int(sub.data[CONF_SZAMLAZAS_HONAP]) if beallitas.fix_dijas(sub.data) and sub.data.get(CONF_SZAMLAZAS_HONAP)
-                        and sub.data.get(CONF_KOZMU) not in VALTOZO_OSSZEGU else None,
+                        and beallitas.tipus(sub.data).utem != "szamlakbol" else None,
                         idenyes=(self.tar.felold(_hozzarendeles(fiok, most.date()), most.date(), fiok.szolgaltato, fiok.feluliras)
                                  .szabalyok.get("alapdij") or {}).get("honapok") if beallitas.fix_dijas(sub.data) else None,
                         szamla_dij=self._fix_szamla_dij(fiok, sub, tarolt) if beallitas.fix_dijas(sub.data) else None,
-                        valtozo=sub.data.get(CONF_KOZMU) in VALTOZO_OSSZEGU,
+                        elmaradt_jelzes=beallitas.tipus(sub.data).elmaradt_jelzes,
+                        atlag_osszeg=beallitas.tipus(sub.data).osszeg == "valtozo",
                     ), esedekes_e
                 ),
                 napelem_hiba=napelem_hiba,
@@ -2068,9 +2068,10 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
     }
 
     def _sajat_dij_mezok(self, sub: ConfigSubentry) -> list[tuple[str, str, str]]:
-        if beallitas.fix_dijas(sub.data) and sub.data.get(CONF_KOZMU) not in FIX_DIJAS:
+        t = beallitas.tipus(sub.data)
+        if beallitas.fix_dijas(sub.data) and t.mert:
             return []  # mérő nélküli gáz: országos egységár × átalány-MJ, nincs saját havidíj
-        if sub.data.get(CONF_KOZMU) in VALTOZO_OSSZEGU:
+        if not t.mert and not t.havidij:
             return []  # 2.9.0: üzemanyagkártya – a számla összege változó, nincs havidíj
         if beallitas.fix_dijas(sub.data):
             return self.SAJAT_DIJ_MEZOK["_fix"]
@@ -2116,7 +2117,8 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         """Fix díjas fiók (MOHU, közös költség): a díj a helyi szolgáltatótól függ (edény, ürítés, település), a beépített
         díjszabás csak kiindulás. Ha a havidíjat kézzel nem adták meg, és a legutóbbi két teljes időszakos számla
         ugyanannyi, de eltér a díjszabás díjától, a számlák díja lesz a havidíj – egyszer, értesítéssel (2.2.0b6)."""
-        if beallitas.fix_dijas(sub.data) and sub.data.get(CONF_KOZMU) not in FIX_DIJAS:
+        t = beallitas.tipus(sub.data)
+        if beallitas.fix_dijas(sub.data) and t.mert:
             # Mérő nélküli gáz: a díj egységár (Ft/MJ) × a havi átalány-MJ, nem havidíj – nem tanulunk. A 2.2.0 tévesen
             # ide is tanult (a havidíjat Ft/MJ-ként szorozta a havi MJ-val: milliós várható díj); a saját tanult
             # felülírását visszavonjuk (a kézzel megadottat nem).
@@ -2132,7 +2134,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
             return True
         if not beallitas.fix_dijas(sub.data) or not sub.data.get(CONF_SZAMLAZAS_HONAP) or tarolt.get("fix_dij_tanulva"):
             return False
-        if sub.data.get(CONF_KOZMU) in VALTOZO_OSSZEGU:
+        if not t.mert and not t.havidij:
             return False                                    # 2.9.0: üzemanyagkártya – változó összeg, nincs havidíj
         if any(f.get("kulcs") == "dijak.alapdij_ho" for f in tarolt.get("feluliras") or []):
             return False                                    # kézzel (vagy a panel gombjával) már megadták
@@ -2170,7 +2172,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         tol, havi = self._havidij_szamlabol(sid, sub, tarolt, x1)
         brutto = (havi * (1 + afa / 100)).quantize(Decimal("1"))
         tarolt["fix_dij_tanulva"] = {"sorszam": k1, "havi": str(havi), "tol": tol.isoformat()}
-        if sub.data.get(CONF_KOZMU) == "hitel":  # 2.8.0
+        if beallitas.tipus(sub.data).tanulas_uzenet == "torleszto":  # 2.8.0
             persistent_notification.async_create(
                 self.hass,
                 f"A(z) {sub.title} havi törlesztőjét az értesítőkből vettem át: kb. {int(brutto)} Ft/hó ({tol.isoformat()}-tól). "
@@ -2197,7 +2199,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         # 2.8.1: kelte, aztán sorszám szerint – azonos napon kelt két számlánál (pl. két kézi előírás egy hitelfiókban) a
         # rendezés eddig magukat a számla-szótárakat hasonlította össze (TypeError a fiók kártyáján)
         szamlak = sorted((x["kelte"], k, x) for k, x in (tarolt.get("szamlak") or {}).items() if x.get("kelte") and k not in kihagy)
-        if not szamlak or not sub.data.get(CONF_SZAMLAZAS_HONAP) or sub.data.get(CONF_KOZMU) not in FIX_DIJAS:
+        if not szamlak or not sub.data.get(CONF_SZAMLAZAS_HONAP) or beallitas.tipus(sub.data).mert:
             return None  # a mérő nélküli gázátalány díja nem havi alapdíj
         x = szamlak[-1][2]
         nap = date.fromisoformat((x.get("idoszak") or [x["kelte"]])[0])

@@ -12,7 +12,10 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN, PLATFORMS
+from homeassistant.components import persistent_notification
+
+from .beallitas import kategoria as fiok_kategoria
+from .const import CONF_KATEGORIA, DOMAIN, PLATFORMS
 from .d_arak import DArak
 from .koordinator import RezsiKoordinator
 from . import eszkoznev, hatarido_ertesites, mentes_ha, panel_beallitas
@@ -58,6 +61,29 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def kategoria_ertesites(hass: HomeAssistant, entry: ConfigEntry, koord: RezsiKoordinator) -> bool:
+    """2.10.0: egyszeri értesítés, ha a háztartásban van olyan fiók, amely a típusa miatt mostantól nem rezsi (hitel,
+    lízing, üzemanyag) és nincs kifejezetten beállítva. Tárolt jelzővel egyszer; True, ha most értesített."""
+    if koord.tarolo.adat.get("kategoria_ertesitve"):
+        return False
+    nevek = [sub.title for sub in koord.fiokok().values()
+             if CONF_KATEGORIA not in sub.data and fiok_kategoria(sub.data) == "egyeb"]
+    if not nevek:
+        return False
+    persistent_notification.async_create(
+        hass,
+        f"A Rezsikövető 2.10.0-tól a hitel, a lízing és az üzemanyagkártya nem számít rezsinek. Ezért {', '.join(nevek)} "
+        "összege a rezsiösszegek (eddig, várható, esedékes) helyett külön, „Egyéb kiadások” néven látszik. A Fizetendő "
+        "továbbra is minden számlát tartalmaz. Ha valamelyiket mégis a rezsihez számolnád, a fiók beállításában (Elszámolás "
+        "lépés, „Beleszámít a rezsibe”) visszakapcsolhatod.",
+        title=f"Rezsikövető – {entry.title}: egyéb kiadások külön",
+        notification_id=f"{DOMAIN}_kategoria_{entry.entry_id}",
+    )
+    koord.tarolo.adat["kategoria_ertesitve"] = True
+    await koord.tarolo.ment()
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> bool:
     # Visszaállított otthon első indulása: a mentés adatai a koordinátor előtt kerülnek a tárolóba.
     await mentes_ha.befejezes(hass, entry)
@@ -77,6 +103,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RezsiConfigEntry) -> boo
 
     entry.async_on_unload(async_at_started(hass, _mappak))
     entry.runtime_data = koord
+    await kategoria_ertesites(hass, entry, koord)
     # Számlák e-mailből: óránként és az indulás után (a háttérben) a háztartás e-mail fiókjai.
     koord.email = EmailFigyelo(hass, entry, koord)
     koord.email.indit()

@@ -5,14 +5,32 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from .const import CONF_ATALANY_MENNYISEG, CONF_DIJSZABAS, CONF_ELSZAMOLAS_MOD, CONF_FIZETESI_MOD, CONF_IDOSZAK_MOD, CONF_IDOSZAK_NAP, CONF_KOZMU, FIX_DIJAS, FIX_DIJSZABASOK
+from .const import CONF_ATALANY_MENNYISEG, CONF_DIJSZABAS, CONF_KATEGORIA, KATEGORIAK, CONF_ELSZAMOLAS_MOD, CONF_FIZETESI_MOD, CONF_IDOSZAK_MOD, CONF_IDOSZAK_NAP, CONF_KOZMU, FIX_DIJSZABASOK
+from .fioktipusok import TIPUSOK, FiokTipus
 
 ELSZAMOLAS_MODOK = ("diktalas", "atalany", "tavleolvasas")
 
 
+# Hiányzó / ismeretlen közmű-érték (pl. a varázsló első lépése előtt): úgy viselkedik, mint korábban a „nincs a
+# FIX_DIJAS / VALTOZO_OSSZEGU halmazban” – mért, beállított ütemű, semmi típusfüggő extra (07a M2).
+_ISMERETLEN = FiokTipus("", 99, "rezsi", True, "mert", "beallitott", "szamla", False, True, "mero", False, False, "szamla",
+                        "", "")
+
+
+def tipus(data: dict[str, Any]) -> FiokTipus:
+    """A fiók típusának leírója (fioktipusok.py) a `kozmu` mező szerint; ismeretlen / hiányzó értéknél semleges."""
+    return TIPUSOK.get(str(data.get(CONF_KOZMU) or ""), _ISMERETLEN)
+
+
+def kategoria(data: dict[str, Any]) -> str:
+    """2.10.0: rezsi | egyeb – a fiók beállítása, hiányában a típus alapértéke (hitel, lízing, üzemanyag: egyeb)."""
+    k = data.get(CONF_KATEGORIA)
+    return k if k in KATEGORIAK else tipus(data).kategoria
+
+
 def fix_dijas(data: dict[str, Any]) -> bool:
     """Mérő nélküli, fix havi díjas fiók: hulladékszállítás, vagy gázmérő nélküli gázátalány."""
-    return data.get(CONF_KOZMU) in FIX_DIJAS or data.get(CONF_DIJSZABAS) in FIX_DIJSZABASOK
+    return not tipus(data).mert or data.get(CONF_DIJSZABAS) in FIX_DIJSZABASOK
 
 
 def elszamolas_mod(data: dict[str, Any]) -> str | None:

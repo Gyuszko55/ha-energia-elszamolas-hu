@@ -101,7 +101,7 @@ def kovetkezo_szamla(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], ma: 
         ki["varva"] = str(es["kovetkezo_datum"])[:10]  # a várt kelte: ezzel mondható le (soha meg nem érkező számla)
     if x["forras"] == "atalany":
         return ki | {"cimke": "pontos", "magyarazat": "A szerződött átalány szerint – a mérőállástól független."}
-    if x["forras"] == "fix" and (f.get("utem") or {}).get("szamlazas_nap"):
+    if x["forras"] == "fix" and ((f.get("utem") or {}).get("szamlazas_nap") or (f.get("utem") or {}).get("utem_ismeretlen")):
         # 2.9.1: változó összegű gyűjtőszámla (üzemanyagkártya) – becslés az utolsó számlák átlagából
         return ki | {"cimke": "becsult", "magyarazat": "Az utolsó (legfeljebb három) számla átlaga; az összeg a tankolásoktól függ."}
     if x["forras"] == "fix":

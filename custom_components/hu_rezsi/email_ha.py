@@ -29,12 +29,11 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from . import email_szamlak as es, outlook_oauth as oauth
+from . import email_szamlak as es, fioktipusok, outlook_oauth as oauth
 from types import MappingProxyType
 
 from .const import (
     CONF_EMAIL_AUTO,
-    VALTOZO_OSSZEGU,
     CONF_EMAIL_CIM,
     CONF_EMAIL_FELADOK,
     CONF_EMAIL_KUKA,
@@ -56,7 +55,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 UTOLSO_TALALATOK = 10
-EGY_GOMBOS = {"tavkozles": "tavkozles/elofizetes", "hitel": "hitel/torleszto", "uzemanyag": "uzemanyag/kartya"}  # ajánlatból egy gombnyomással kész fiók
+EGY_GOMBOS = {k: t.alap_dijszabas for k, t in fioktipusok.TIPUSOK.items() if t.egy_gombos}  # ajánlatból egy gombnyomással kész fiók
 UZENET_NAP = 14  # a panel ennyi napig mutatja a felderítés üzeneteit (vagy amíg „Rendben”-t nem nyomnak)
 INTEGRACIO_OLDAL = "/config/integrations/integration/hu_rezsi"
 
@@ -651,7 +650,7 @@ class EmailFigyelo:
                 nev = (tar.szolgaltatok.get(szolg) or {}).get("nev", szolg)
                 fiok = ConfigSubentry(data=MappingProxyType({
                     CONF_KOZMU: a["kozmu"], CONF_SZOLGALTATO: szolg, "dijszabas": EGY_GOMBOS[a["kozmu"]], "dijszabas_tol": "2000-01-01",
-                    **({} if a["kozmu"] in VALTOZO_OSSZEGU else {"szamlazas_honap": "1"}), CONF_SZAMLA_MAPPA: alap_mappa(self.hass, nev), CONF_EMAIL_POSTAFIOKOK: [a["pf"]], CONF_EMAIL_AUTO: True,
+                    **({} if fioktipusok.TIPUSOK[a["kozmu"]].utem == "szamlakbol" else {"szamlazas_honap": "1"}), CONF_SZAMLA_MAPPA: alap_mappa(self.hass, nev), CONF_EMAIL_POSTAFIOKOK: [a["pf"]], CONF_EMAIL_AUTO: True,
                 }), subentry_type=FIOK, title=nev, unique_id=None)
                 h["ajanlatok"] = [x for x in h["ajanlatok"] if x is not a]
                 self._uzenet(f"Új fiók: „{nev}”. {es.FORRAS_ALANY.get(a.get('forras'), 'A számlák')} mostantól e-mailből jönnek ide.")
@@ -703,6 +702,9 @@ class EmailFigyelo:
                 }
                 try:
                     kezi_szamla_rogzitese(tarolt, adat)
+                    if a.get("szerzodes") and isinstance((tarolt.get("szamlak") or {}).get(a["sorszam"]), dict):
+                        # 2.10.1: a szerződésszám a tételen külön mezőben (a fiók ebből tanulja a szerződéseit)
+                        tarolt["szamlak"][a["sorszam"]]["szerzodes"] = a["szerzodes"]
                 except (HomeAssistantError, ValueError, KeyError) as err:
                     _LOGGER.warning("%s: az e-mailes számlaértesítő (%s) nem rögzíthető: %s", x["fiok_nev"], a["sorszam"], err)
                     er.latott.pop(x.get("kulcs"), None)  # a következő átnézéskor újra megpróbáljuk
@@ -751,7 +753,7 @@ class EmailFigyelo:
                 kerdesek.append({**k, "jeloltek": [{"sid": j["sid"], "nev": fiokok[j["sid"]].title} for j in jel]})
         return {
             "postafiokok": sorok, "fut": self._zar.locked() or bool(self.felderites_fut),
-            "kerdesek": kerdesek, "ajanlatok": [x for x in h.get("ajanlatok") or [] if x.get("pf") in pfk],
+            "kerdesek": kerdesek, "ajanlatok": [{**x, "egy_gombos": x.get("kozmu") in EGY_GOMBOS} for x in h.get("ajanlatok") or [] if x.get("pf") in pfk],
             "uzenetek": [u for u in h.get("uzenetek") or [] if u.get("ido", "") >= hatar][:5],
         }
 

@@ -1,5 +1,47 @@
 # Változások
 
+## Rezsikövető 2.10.1 – 2026-12-25
+
+- **Saját azonosító mező:** hitel/lízing és üzemanyagkártya fióknál az e-mailes beállítás Haladó részében a „Mérő
+  gyári száma” helyett „Szerződésszám, kártya- vagy ügyfélszám” mező van. Ha ugyanattól a cégtől több fiók levelei
+  jönnek (pl. két autó két lízingfiókja), ez dönti el, melyik fiókhoz tartozik a levél. A mérős fiókoknál a mező
+  neve ismét „Mérő gyári száma”.
+- **Régi beállítás:** a 2.9.1–2.10.0-ban a „Mérő gyári száma vagy szerződésszám” mezőbe írt szerződésszám átírás
+  nélkül működik tovább; a fiók szerkesztésekor előtöltve átkerül az új mezőbe.
+- A hitel-értesítő szerződésszáma a rögzített tételen külön mezőben tárolódik; a fiók ebből tanulja a szerződéseit
+  (a régebbi tételeknél továbbra is a sorszámból). A diagnosztika ezt a mezőt is kitakarja.
+- **Dokumentáció:** a kézikönyvben új fejezet „Rezsi és egyéb kiadások” (6.10: mi hova számít, hogyan kapcsolható át);
+  az integrációs leírásban a fióktípus-leíró, a panel-adat `tipus` mezője és „Új fióktípus felvétele”.
+
+## Rezsikövető 2.10.0 – 2026-12-25
+
+- **Rezsi és egyéb kiadás külön:** a hitel, a lízing és az üzemanyagkártya alapból **nem rezsi**. Az internet, a TV és
+  a telefon rezsi marad.
+  - A háztartás rezsiösszegei (eddig, várható, esedékes – a szenzorok, a panel és az `osszesites` szolgáltatás) csak a
+    rezsi fiókokat tartalmazzák.
+  - Az egyéb kiadás külön összegben jelenik meg: három új szenzor („Egyéb kiadások eddig / várható / esedékes ebben a
+    hónapban”), a panel áttekintőjében külön sor, a Témák táblázataiban rezsi- és egyéb-részösszeg, az egyéb fiók
+    kártyáján „nem rezsi” címke.
+  - A **Fizetendő** továbbra is minden fiókot tartalmaz (a befizetendő számla kategóriától függetlenül befizetendő); a
+    szenzor `kategoriak` attribútuma rezsi/egyéb bontásban mutatja.
+- **Fiókonként átkapcsolható:** a fiók beállításában (Elszámolás lépés) új mező: „Beleszámít a rezsibe”. Így például egy
+  lakáshitel a rezsihez számolható, vagy egy fiók kivehető belőle.
+- **Egyszeri értesítés** a frissítés után, ha a háztartásban van olyan fiók, amely mostantól külön összegben látszik.
+- **Hangvezérlés, AI-tájékoztató:** a „mennyi a rezsi?” válasz összege csak a rezsi; az egyéb kiadás külön mondatban.
+- **`hu_rezsi.osszesites`:** új mezők a háztartásnál `egyeb_eddig_ft`, `egyeb_varhato_ft`, `egyeb_esedekes_ft` (`null`,
+  ha nincs egyéb fiók), a fióknál `kategoria` (`rezsi` | `egyeb`).
+- **Ház és rezsi kártya:** az Energia-ütemező 1.5.2-es kártyája (1.16.0) a 2.10.0-t felismeri, és nem vonja le kétszer
+  a hitelt. Régebbi kártyával a rezsiösszegből a hitel kétszer jön le: a kártyát előbb frissítsd.
+- **Belső:** a fióktípusok viselkedése egy leíró táblából jön (`fioktipusok.py`); a Python-kód és a panel a típus
+  képességei szerint dönt, nem a típus neve szerint. A tesztek a CI-ban is futnak.
+
+## Rezsikövető 2.9.2 – 2026-12-25
+
+- **Javítás – üzemanyagkártya egy számlával** (#9): amíg csak egy számla van a fiókban, a számlázási ütem még nem
+  ismert (a számlák időközéből a második számla után derül ki). Eddig ilyenkor a régi havi tartalék miatt „havonta”
+  látszott; mostantól „még nem ismert”, a panelen „az ütem a második számla után derül ki”, a várható számla
+  becslésként jelölve.
+
 ## Rezsikövető 2.9.1 – 2026-12-25
 
 - **Javítás – üzemanyagkártya** (#9): a kéthetente érkező számlákhoz (DKV) a fiók havi ütemmel számolt. A számlák

@@ -387,3 +387,12 @@ def test_fejlec_kovetkezo_idoszak_napos_utemmel():
     assert (k["tol"], k["ig"], k["fizetendo"], k["cimke"]) == ("2026-12-15", "2026-12-28", 40005, "becsult")
     f["utem"] = {"szamlazas_honap": 1}
     assert fejlec.kovetkezo_szamla(f, sz, date(2026, 12, 20))["ig"] == "2027-01-14"  # havi fix díjnál változatlan
+
+
+def test_utem_szoveg_egy_szamlanal_nem_ismert():
+    """2.9.2 (#9): egy számlánál nem „havonta” – még nem ismert."""
+    from custom_components.hu_rezsi import sensor
+
+    assert sensor._utem_szoveg({"szamlazas_honap": None, "utem_ismeretlen": True}) == "még nem ismert"
+    assert sensor._utem_szoveg({"szamlazas_honap": None, "szamlazas_nap": 14}) == "kéthetente"
+    assert sensor._utem_szoveg({"szamlazas_honap": 1}) == "havonta"  # a többi fióktípusnál változatlan

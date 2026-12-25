@@ -51,7 +51,8 @@
             "szobaszam": "Number of rooms",
             "tuzhely": "Gas cooker",
             "legterfogat": "Heated air volume of the flat",
-            "futes_gj_ho": "Monthly heat charge estimate (heating season)"
+            "futes_gj_ho": "Monthly heat charge estimate (heating season)",
+            "kategoria": "Counts as household bills"
           },
           "data_description": {
             "elszamolas_mod": "Self-reading: you report the meter monthly. Advance: fixed monthly quantity (or your reading if reported). Remote reading: smart meter, calendar months.",
@@ -62,7 +63,8 @@
             "szobaszam": "Without a gas meter the monthly flat amount depends on rooms and cooker (MVM table, e.g. 2 rooms, 3–4 burners: 450 MJ/month). No meter data is needed.",
             "tuzhely": "Type of the gas cooker in the home.",
             "legterfogat": "Air volume (lm³) – on the bill the quantity of the base fee (e.g. „Alapdíj 118,30 lm3”). The heating and hot-water base fees are multiplied by it.",
-            "futes_gj_ho": "The „Hődíj” quantity of a heating-season month on the bill (e.g. 2.0939 GJ)."
+            "futes_gj_ho": "The „Hődíj” quantity of a heating-season month on the bill (e.g. 2.0939 GJ).",
+            "kategoria": "Yes: included in the household bill totals (so far, expected, due). No: shown separately as “Other expenses” (by default loans, leasing and fuel cards). The amount to pay includes it either way."
           }
         },
         "mero": {
@@ -174,13 +176,15 @@
               "data": {
                 "email_feladok": "Sender (address or domain)",
                 "email_targy": "Word in the subject (optional)",
-                "email_mero": "Meter serial or contract number (optional)",
+                "email_mero": "Meter serial number (optional)",
+                "azonosito": "Contract, card or customer number (optional)",
                 "email_irsz": "Postal code of the supply point (optional)"
               },
               "data_description": {
                 "email_feladok": "Comma-separated, e.g. \"mvmee.hu, partner@gmail.com\". A domain includes its subdomains. Household electricity bills are sent by MVM Next (mvmee.hu) even in the MVM Démász or E.ON area.",
                 "email_targy": "Only messages whose subject contains this (case-insensitive).",
-                "email_mero": "If bills for several accounts come from the same sender: a message belongs here if this serial number appears in its PDF (or text). For loans and leases the contract number (e.g. two cars, two lease accounts); separate several with commas.",
+                "email_mero": "If bills for several accounts come from the same sender: a message belongs here if this serial number appears in its PDF (or text); separate several with commas.",
+                "azonosito": "If messages for several accounts come from the same company: for loans and leasing the contract number (e.g. two cars, two leasing accounts), for fuel cards the card or customer number as shown on the invoice or notice. A message belongs here if it contains this number; separate several with commas.",
                 "email_irsz": "Same purpose: the postal code of the supply point on the bill."
               }
             }
@@ -450,6 +454,15 @@
       },
       "tarifa_ajanlo": {
         "name": "Tariff advisor (12 months)"
+      },
+      "egyeb_eddig": {
+        "name": "Other expenses so far"
+      },
+      "egyeb_varhato": {
+        "name": "Other expenses expected"
+      },
+      "egyeb_esedekes": {
+        "name": "Other expenses due this month"
       }
     },
     "binary_sensor": {
@@ -579,6 +592,12 @@
       "options": {
         "allando": "Permanent (home)",
         "nyaralo": "Holiday home (seasonal)"
+      }
+    },
+    "kategoria": {
+      "options": {
+        "rezsi": "Yes, household bill",
+        "egyeb": "No, other expense"
       }
     }
   },

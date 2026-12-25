@@ -17,7 +17,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .beallitas import fix_dijas, reszszamlas
+from .beallitas import fix_dijas, kategoria as fiok_kategoria, reszszamlas
 from .const import CONF_DIJSZABAS, CONF_FORRAS, CONF_KERET_AKTIV, CONF_KOZMU, CONF_NAPELEM, CONF_SZAMLA_MAPPA, DOMAIN, PENZNEM
 from .koordinator import FiokAllapot, RezsiKoordinator
 from .modell import szelet_dict
@@ -50,6 +50,14 @@ UTEM_NEV = {1: "havonta", 2: "kéthavonta", 3: "negyedévente", 4: "négyhavonta
 
 def _utem_nev(honap: int | None) -> str | None:
     return None if not honap else UTEM_NEV.get(int(honap), f"{honap} havonta")
+
+
+def _utem_szoveg(utem: dict | None) -> str | None:
+    """A számlázási ütem szövege: hónapos, napos (2.9.1), vagy – változó összegű fióknál egy számla után – még nem ismert (2.9.2)."""
+    utem = utem or {}
+    if utem.get("utem_ismeretlen"):
+        return "még nem ismert"
+    return _utem_nev(utem.get("szamlazas_honap")) or _utem_nap_nev(utem.get("szamlazas_nap"))
 
 
 def _utem_nap_nev(nap: int | None) -> str | None:
@@ -567,15 +575,15 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
         key="szolgaltato",
         translation_key="szolgaltato",
         ertek=lambda a: a.utem.get("szolgaltato"),
-        attr=lambda a: {"szamlazasi_utem": _utem_nev(a.utem.get("szamlazas_honap")) or _utem_nap_nev(a.utem.get("szamlazas_nap"))},
+        attr=lambda a: {"szamlazasi_utem": _utem_szoveg(a.utem)},
         elerheto=lambda a: a.utem is not None,
     ),
     FiokLeiras(
         key="szamlazasi_utem",
         translation_key="szamlazasi_utem",
-        ertek=lambda a: _utem_nev(a.utem.get("szamlazas_honap")) or _utem_nap_nev(a.utem.get("szamlazas_nap")),
+        ertek=lambda a: _utem_szoveg(a.utem),
         attr=lambda a: {"honap": a.utem.get("szamlazas_honap"), **({"nap": a.utem["szamlazas_nap"]} if a.utem.get("szamlazas_nap") else {})},
-        elerheto=lambda a: a.utem is not None and bool(a.utem.get("szamlazas_honap") or a.utem.get("szamlazas_nap")),
+        elerheto=lambda a: a.utem is not None and bool(a.utem.get("szamlazas_honap") or a.utem.get("szamlazas_nap") or a.utem.get("utem_ismeretlen")),
     ),
     FiokLeiras(
         key="elszamolasi_ciklus",
@@ -627,7 +635,9 @@ def _dijszabas_keretes(koord: RezsiKoordinator, azonosito: str | None, latott: s
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     koord: RezsiKoordinator = entry.runtime_data
-    async_add_entities([HaztartasOsszesen(koord, entry, k) for k in ("eddig", "varhato", "esedekes")] + [HaztartasFizetendo(koord, entry)])
+    async_add_entities([HaztartasOsszesen(koord, entry, k) for k in ("eddig", "varhato", "esedekes")] + [HaztartasFizetendo(koord, entry)]
+                       # 2.10.0: egyéb kiadások (hitel, lízing, üzemanyag) – a rezsiösszegekből kimaradnak
+                       + [HaztartasOsszesen(koord, entry, k, "egyeb") for k in ("eddig", "varhato", "esedekes")])
     reg = er.async_get(hass)
     for sid, sub in koord.fiokok().items():
         keret = _van_keret(koord, dict(sub.data))
@@ -735,11 +745,16 @@ class HaztartasOsszesen(CoordinatorEntity[RezsiKoordinator], SensorEntity):
     _attr_native_unit_of_measurement = PENZNEM
     _attr_suggested_display_precision = 0
 
-    def __init__(self, koord: RezsiKoordinator, entry: ConfigEntry, fajta: str) -> None:
+    def __init__(self, koord: RezsiKoordinator, entry: ConfigEntry, fajta: str, kategoria: str = "rezsi") -> None:
         super().__init__(koord)
         self._fajta = fajta  # eddig | varhato | esedekes
-        self._attr_translation_key = f"osszesen_{fajta}"
-        self._attr_unique_id = f"{entry.entry_id}_osszesen_{fajta}"
+        self._kategoria = kategoria  # 2.10.0: rezsi | egyeb
+        if kategoria == "rezsi":
+            self._attr_translation_key = f"osszesen_{fajta}"
+            self._attr_unique_id = f"{entry.entry_id}_osszesen_{fajta}"
+        else:
+            self._attr_translation_key = f"egyeb_{fajta}"
+            self._attr_unique_id = f"{entry.entry_id}_egyeb_{fajta}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
@@ -748,11 +763,14 @@ class HaztartasOsszesen(CoordinatorEntity[RezsiKoordinator], SensorEntity):
         )
 
     def _reszek(self) -> dict[str, int]:
-        return haztartas_reszek(self.coordinator, self._fajta)
+        return haztartas_reszek(self.coordinator, self._fajta, self._kategoria)
 
     @property
     def native_value(self) -> int | None:
         r = self._reszek()
+        if self._kategoria == "egyeb":  # nincs egyéb fiók: nincs érték; van, de ebben a hónapban nincs része: 0
+            van = any(fiok_kategoria(s.data) == "egyeb" for s in self.coordinator.fiokok().values())
+            return (sum(r.values()) if r else 0) if van else None
         return sum(r.values()) if r else None
 
     @property
@@ -800,6 +818,10 @@ class HaztartasFizetendo(CoordinatorEntity[RezsiKoordinator], SensorEntity):
             "meg_nem_szamlazott": sum(x["varhato_ft"] for x in f),
             "fiokok": {x["nev"]: {"fizetendo": x["nyitott_ft"], "lejart": x["lejart_ft"], "meg_nem_szamlazott": x["varhato_ft"]}
                        for x in nyitott},
+            # 2.10.0: a fizetendő minden fiókot tartalmaz; itt kategória szerinti bontásban
+            "kategoriak": {k: {"fizetendo": sum(x["nyitott_ft"] for x in f if x.get("kategoria", "rezsi") == k),
+                               "lejart": sum(x["lejart_ft"] for x in f if x.get("kategoria", "rezsi") == k)}
+                           for k in ("rezsi", "egyeb")},
         }
 
 

@@ -51,7 +51,8 @@
             "szobaszam": "Szobaszám",
             "tuzhely": "Gáztűzhely",
             "legterfogat": "A lakás légtérfogata",
-            "futes_gj_ho": "Havi hődíj-átalány (fűtési idényben)"
+            "futes_gj_ho": "Havi hődíj-átalány (fűtési idényben)",
+            "kategoria": "Beleszámít a rezsibe"
           },
           "data_description": {
             "elszamolas_mod": "Diktálás: havonta diktálod az óraállást, a számla ebből készül. Átalány: havi fix mennyiséget számláznak (a számlán: „A következő részszámla becsült mennyisége”), diktálás esetén a diktált adattal. Távleolvasás: okosmérő, naptári hónapra számláznak.",
@@ -62,7 +63,8 @@
             "szobaszam": "Gázmérő nélküli átalánynál a havi mennyiség a szobaszámtól és a tűzhelytől függ (MVM-táblázat, pl. 2 szoba, 3–4 lángú: 450 MJ/hó = 1 409 Ft/hó bruttó). Mérő és további adat nem kell.",
             "tuzhely": "A lakásban lévő gáztűzhely fajtája.",
             "legterfogat": "Légköbméter (lm³) – a számlán az alapdíj mennyisége (pl. „Alapdíj 118,30 lm3”). A fűtési és a melegvíz-alapdíj ezzel szorzódik.",
-            "futes_gj_ho": "A számlán a „Hődíj” mennyisége egy fűtési hónapban (pl. 2,0939 GJ). Ha a fűtési idény után a költségmegosztás szerinti korrekció jön, azt a számlából veszi át. Nem fűtött lakásnál is ennyit számláznak előre."
+            "futes_gj_ho": "A számlán a „Hődíj” mennyisége egy fűtési hónapban (pl. 2,0939 GJ). Ha a fűtési idény után a költségmegosztás szerinti korrekció jön, azt a számlából veszi át. Nem fűtött lakásnál is ennyit számláznak előre.",
+            "kategoria": "Igen: a rezsiösszegekben (eddig, várható, esedékes) szerepel. Nem: „Egyéb kiadások” összegben látszik külön (alapból a hitel, a lízing és az üzemanyagkártya). A Fizetendő mindkét esetben tartalmazza."
           }
         },
         "mero": {
@@ -174,13 +176,15 @@
               "data": {
                 "email_feladok": "Feladó (cím vagy domain)",
                 "email_targy": "Tárgyban szereplő szó (opcionális)",
-                "email_mero": "Mérő gyári száma vagy szerződésszám (opcionális)",
+                "email_mero": "Mérő gyári száma (opcionális)",
+                "azonosito": "Szerződésszám, kártya- vagy ügyfélszám (opcionális)",
                 "email_irsz": "Felhasználási hely irányítószáma (opcionális)"
               },
               "data_description": {
                 "email_feladok": "Vesszővel több is megadható, pl. „mvmee.hu, partner@gmail.com” (ha valaki továbbítja a számlát). A domain az aldomainjeit is jelenti. A lakossági villanyszámlát az MVM Next küldi (mvmee.hu) akkor is, ha az elosztó pl. MVM Démász vagy E.ON.",
                 "email_targy": "Csak az ezt tartalmazó tárgyú levelek (kis- és nagybetű mindegy), pl. „villanyszámla”.",
-                "email_mero": "Ha ugyanattól a feladótól több fiók számlája is jön: annak a levélnek a számlája tartozik ide, amelynek PDF-jében (vagy szövegében) ez a gyári szám szerepel. Hitelnél, lízingnél a szerződésszám (pl. két autó két lízingfiókja); több szám vesszővel.",
+                "email_mero": "Ha ugyanattól a feladótól több fiók számlája is jön: annak a levélnek a számlája tartozik ide, amelynek PDF-jében (vagy szövegében) ez a gyári szám szerepel; több szám vesszővel.",
+                "azonosito": "Ha ugyanattól a cégtől több fiók levelei jönnek: hitelnél, lízingnél a szerződésszám (pl. két autó két lízingfiókja), üzemanyagkártyánál a kártya- vagy ügyfélszám, ahogy a számlán vagy az értesítőben szerepel. Annak a levélnek a tétele tartozik ide, amelyben ez szerepel; több szám vesszővel.",
                 "email_irsz": "Ugyanerre: a számlán szereplő felhasználási hely irányítószáma (pl. ha két ingatlan villanyszámlája jön ugyanonnan)."
               }
             }
@@ -450,6 +454,15 @@
       },
       "tarifa_ajanlo": {
         "name": "Tarifa-ajánló (12 hónap)"
+      },
+      "egyeb_eddig": {
+        "name": "Egyéb kiadások eddig"
+      },
+      "egyeb_varhato": {
+        "name": "Egyéb kiadások várható"
+      },
+      "egyeb_esedekes": {
+        "name": "Egyéb kiadások esedékes ebben a hónapban"
       }
     },
     "binary_sensor": {
@@ -579,6 +592,12 @@
       "options": {
         "allando": "Állandó (lakás, ház)",
         "nyaralo": "Nyaraló (idényes)"
+      }
+    },
+    "kategoria": {
+      "options": {
+        "rezsi": "Igen, rezsi",
+        "egyeb": "Nem, egyéb kiadás"
       }
     }
   },
