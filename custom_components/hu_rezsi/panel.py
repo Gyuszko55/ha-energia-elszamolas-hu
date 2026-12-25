@@ -185,7 +185,7 @@ def _szamla_lista(koord: Any, sid: str, tarolt: dict[str, Any], fiz: dict[str, A
         ({"sorszam": k, "javitas": javitas.get(k), **{kk: v.get(kk) for kk in (
             "kelte", "osszeg", "tipus", "kezi", "forras", "fajl", "idoszak", "utolso_valodi_allas", "arszabas",
             "atalany_mennyiseg", "diktalasi_ablak", "kovetkezo_leolvasas", "kovetkezo_diktalas", "elszamolt_kwh",
-            "elszamolt_gaz", "elszamolt_viz", "kovetkezo_resz_m3", "megjegyzes", "hatarido", "nev", "tetel",
+            "elszamolt_gaz", "elszamolt_viz", "kovetkezo_resz_m3", "megjegyzes", "hatarido", "nev", "tetel", "deviza", "penznem", "arfolyam", "arfolyam_datum", "terhelt",
         )}, "fizetes": fiz.get(k)} for k, v in (koord.javitott_szamlak(sid) if hasattr(koord, "javitott_szamlak") else tarolt.get("szamlak") or {}).items()),
         key=szamla_sorrend_kulcs, reverse=True,  # felül a legújabb (kelte, időszak vége, sorszám) – a panellal azonos
     )[:24]
@@ -206,7 +206,7 @@ def _tetel_fiok_adat(koord: Any, sid: str, sub: Any, a: Any, tarolt: dict[str, A
         "tipus": _tipus_adat(sub.data), "kategoria": fiok_kategoria(sub.data), "fix_dij": True, "teteles": True,
         "hiba": (a.hiba if a else "még nincs adat"),
         "tetelek": tetelek,
-        "havi_dij": sum(t["havi_ft"] for t in tetelek), "eves_dij": sum(t["eves_ft"] for t in tetelek),
+        "havi_dij": sum(t["havi_ft"] or 0 for t in tetelek), "eves_dij": sum(t["eves_ft"] or 0 for t in tetelek),
         "esedekes": {**a.esedekes, "kovetkezo_datum": _iso(a.esedekes["kovetkezo_datum"])} if a and a.esedekes else None,
         "szamla_stat": st, "utem": a.utem if a else None,
         "szamlak": _szamla_lista(koord, sid, tarolt, fiz),
@@ -1174,7 +1174,7 @@ async def ws_tetel_ment(hass: HomeAssistant, connection: websocket_api.ActiveCon
         return
     bemenet = {k: v for k, v in msg["adat"].items() if k in (
         elofizetes.CONF_FIOK, elofizetes.CONF_SZOLGALTATO, elofizetes.CONF_OSSZEG, elofizetes.CONF_GYAKORISAG,
-        elofizetes.CONF_NAP, elofizetes.CONF_HONAP, elofizetes.CONF_FIZETESI_MOD) and v not in (None, "")}
+        elofizetes.CONF_NAP, elofizetes.CONF_HONAP, elofizetes.CONF_FIZETESI_MOD, elofizetes.CONF_PENZNEM) and v not in (None, "")}
     megtart = {k: regi.data[k] for k in (elofizetes.CONF_KULCS, elofizetes.CONF_TOL) if regi is not None and regi.data.get(k)}
     adat, hibak = elofizetes.ervenyesit(megtart | bemenet, dt_util.now().date())
     if not nev:
@@ -1208,6 +1208,38 @@ async def ws_tetel_torles(hass: HomeAssistant, connection: websocket_api.ActiveC
         return
     hass.config_entries.async_remove_subentry(entry, msg["tetel_sid"])
     await entry.runtime_data.tetel_frissites(regi.data.get(elofizetes.CONF_FIOK))
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "hu_rezsi/tetel_terhelt", vol.Required("entry_id"): str, vol.Required("sid"): str,
+    vol.Required("sorszam"): str, vol.Required("osszeg_ft"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=100000000))),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_tetel_terhelt(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """2.13.0: devizás tétel díjának valódi terhelt forintja (a bankszámlakivonat szerint) – felülírja az MNB-árfolyamból
+    számoltat; None: vissza az árfolyamhoz."""
+    entry = _tetel_otthon(hass, connection, msg)
+    if entry is None:
+        return
+    fiok = entry.subentries.get(msg["sid"])
+    if fiok is None or fiok.subentry_type != FIOK or not tetelekbol(fiok.data):
+        connection.send_error(msg["id"], "nincs_fiok", "Nincs ilyen előfizetéses fiók.")
+        return
+    koord = entry.runtime_data
+    tarolt = koord.tarolo.fiok(msg["sid"])
+    x = (tarolt.get("szamlak") or {}).get(msg["sorszam"])
+    if x is None or x.get("forras") != elofizetes.FORRAS or not x.get("penznem"):
+        connection.send_error(msg["id"], "nincs_szamla", "Ez nem devizás tétel díja.")
+        return
+    terhelt = tarolt.setdefault(elofizetes.TERHELT, {})
+    if msg["osszeg_ft"] is None:
+        terhelt.pop(msg["sorszam"], None)
+    else:
+        terhelt[msg["sorszam"]] = int(msg["osszeg_ft"])
+    await koord.tarolo.ment()
+    await koord.tetel_frissites(msg["sid"])
     connection.send_result(msg["id"], {"ok": True})
 
 
@@ -1439,6 +1471,7 @@ async def regisztral_panel(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_hatarido)
     websocket_api.async_register_command(hass, ws_tetel_ment)
     websocket_api.async_register_command(hass, ws_tetel_torles)
+    websocket_api.async_register_command(hass, ws_tetel_terhelt)
     websocket_api.async_register_command(hass, ws_mentesek)
     websocket_api.async_register_command(hass, ws_email_atnezes)
     for parancs in (ws_panel_beallitas, ws_ertesites_proba, ws_postafiok_felismeres, ws_postafiok_hozzaad, ws_email_felderites, ws_email_valasz):

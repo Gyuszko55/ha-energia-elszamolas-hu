@@ -375,7 +375,8 @@
         "nap_rossz": "A nap 1 és 31 között legyen.",
         "honap_kell": "Nem havi tételnél add meg, melyik hónapban esedékes (egyszer az évben, ill. az első esedékesség hónapja).",
         "fizetesi_mod_rossz": "Ismeretlen fizetési mód.",
-        "datum_rossz": "Hibás dátum."
+        "datum_rossz": "Hibás dátum.",
+        "penznem_rossz": "Ismeretlen pénznem."
       },
       "step": {
         "user": {
@@ -385,6 +386,7 @@
             "nev": "Név",
             "fiok": "Fiók",
             "szolgaltato": "Szolgáltató",
+            "penznem": "Pénznem",
             "osszeg": "Összeg",
             "gyakorisag": "Gyakoriság",
             "nap": "Esedékesség napja",
@@ -393,9 +395,10 @@
           },
           "data_description": {
             "nev": "Pl. „Netflix”, „Lakásbiztosítás”.",
-            "osszeg": "Egy esedékesség összege (éves biztosításnál az éves díj).",
+            "osszeg": "Egy esedékesség összege a választott pénznemben (éves biztosításnál az éves díj); devizában két tizedesig.",
             "nap": "A hónap napja; rövidebb hónapban az utolsó nap.",
-            "honap": "Csak negyedéves, féléves és éves tételnél: egy esedékesség hónapja (a többi ebből következik)."
+            "honap": "Csak negyedéves, féléves és éves tételnél: egy esedékesség hónapja (a többi ebből következik).",
+            "penznem": "Forinttól eltérő pénznemnél a forintot az MNB hivatalos napi árfolyamából számolja (az esedékesség napján érvényes árfolyamon)."
           }
         },
         "reconfigure": {
@@ -405,6 +408,7 @@
             "nev": "Név",
             "fiok": "Fiók",
             "szolgaltato": "Szolgáltató",
+            "penznem": "Pénznem",
             "osszeg": "Összeg",
             "gyakorisag": "Gyakoriság",
             "nap": "Esedékesség napja",
@@ -413,9 +417,10 @@
           },
           "data_description": {
             "nev": "Pl. „Netflix”, „Lakásbiztosítás”.",
-            "osszeg": "Egy esedékesség összege (éves biztosításnál az éves díj).",
+            "osszeg": "Egy esedékesség összege a választott pénznemben (éves biztosításnál az éves díj); devizában két tizedesig.",
             "nap": "A hónap napja; rövidebb hónapban az utolsó nap.",
-            "honap": "Csak negyedéves, féléves és éves tételnél: egy esedékesség hónapja (a többi ebből következik)."
+            "honap": "Csak negyedéves, féléves és éves tételnél: egy esedékesség hónapja (a többi ebből következik).",
+            "penznem": "Forinttól eltérő pénznemnél a forintot az MNB hivatalos napi árfolyamából számolja (az esedékesség napján érvényes árfolyamon)."
           }
         }
       }
@@ -712,6 +717,26 @@
         "10": "október",
         "11": "november",
         "12": "december"
+      }
+    },
+    "tetel_penznem": {
+      "options": {
+        "huf": "HUF – forint",
+        "eur": "EUR – euró",
+        "usd": "USD – amerikai dollár",
+        "gbp": "GBP – font",
+        "chf": "CHF – svájci frank",
+        "czk": "CZK – cseh korona",
+        "pln": "PLN – lengyel zloty",
+        "ron": "RON – román lej",
+        "sek": "SEK – svéd korona",
+        "nok": "NOK – norvég korona",
+        "dkk": "DKK – dán korona",
+        "jpy": "JPY – japán jen",
+        "cad": "CAD – kanadai dollár",
+        "aud": "AUD – ausztrál dollár",
+        "cny": "CNY – kínai jüan",
+        "try": "TRY – török líra"
       }
     }
   },

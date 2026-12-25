@@ -143,8 +143,8 @@ def _fiok(sid: str, sub: Any, a: Any, fiz: dict[str, Any] | None, th: dict[str, 
         ki["targyho"] = th
     if getattr(a, "tetelek", None) is not None:  # 2.11.1: tételes (előfizetéses) fiók – a tételek, a havi és az éves díj
         ki["tetelek"] = [{k: v for k, v in t.items() if k != "sid"} for t in a.tetelek]
-        ki["havi_dij_ft"] = sum(t["havi_ft"] for t in a.tetelek)
-        ki["eves_dij_ft"] = sum(t["eves_ft"] for t in a.tetelek)
+        ki["havi_dij_ft"] = sum(t["havi_ft"] or 0 for t in a.tetelek)
+        ki["eves_dij_ft"] = sum(t["eves_ft"] or 0 for t in a.tetelek)
     return ki
 
 

@@ -36,7 +36,7 @@
 3. [Telepítés](#3-telepítés)
 4. [Első beállítás: háztartás és fiókok](#4-első-beállítás-háztartás-és-fiókok)
 5. [A fiók beállításai mezőnként](#5-a-fiók-beállításai-mezőnként)
-6. [Közművenként: villany, H-tarifa, B, B Komfort, B GEO, A2, D, gáz, víz, távhő, szemétszállítás, hitel, üzemanyag; rezsi és egyéb kiadás](#6-közművenként)
+6. [Közművenként: villany, H-tarifa, B, B Komfort, B GEO, A2, D, gáz, víz, távhő, szemétszállítás, hitel, üzemanyag, előfizetések; rezsi és egyéb kiadás](#6-közművenként)
 7. [A Rezsikövető panel](#7-a-rezsikövető-panel)
 8. [Mérőállás rögzítése, mérőcsere](#8-mérőállás-rögzítése-mérőcsere)
 9. [Számlák felvitele (Díjnet, feltöltés, kézi, e-mail)](#9-számlák-felvitele)
@@ -74,6 +74,7 @@ Fő tudása:
 - **Számlák** automatikusan egy mappából (pl. a Díjnet letöltései), feltöltéssel a panelről, vagy kézzel.
 - **Napelem (kísérleti):** bruttó és szaldó elszámolás.
 - **Fix díjas fiókok:** szemétszállítás, társasházi közös költség (havi előírás), internet/TV/telefon előfizetés.
+- **Előfizetések és biztosítások (2.11.0):** a fix díjú előfizetések és biztosítások (streaming, mobil, lakás- és gépjármű-biztosítás…) tételenként, egy fiókban – mérő és számla nélkül.
 
 > [!TIP]
 > **Kipróbálható demó:** https://gyuszko55.github.io/rezsikoveto-demo/ – a valódi panel, három kitalált otthon generált adataival: egy **kertes ház** (napelemes A1 szaldóval, hőszivattyú H tarifán, villanybojler B tarifán, gáz, víz locsolási almérővel, internet + TV a One-nál, szigetüzem), egy **fonyódi nyaraló** (idényes használat, üdülő szemétdíj; a demón a **Távmérő** kártyájával: a nyaraló emulált távoli érzékelői a vásárlás napjától) és egy **bérbe adott újbudai lakás** (távhő, közös költség, internet + TV). Minden megnézhető, de módosítani nem lehet.
@@ -161,6 +162,8 @@ A bal oldali menüben megjelenik a **Rezsikövető** menüpont (a panel). Amíg 
 **Később módosítás:** a fiók sorában a ⚙ (fogaskerék) – ugyanazok a lépések, a mostani értékekkel. Minden mező utólag is átírható, a mérő kezdőnapja és kezdőállása is (egymérős fióknál a tárolt mérőre is átvezetődik). Az utólag beírt (vagy átírt) kezdő óraállás is az elszámolások origója lesz; ha kiüríted, a bejegyzés eltűnik. Ha a kezdőnapot vagy a kezdőállást módosítod, a lezárt időszakok a korábbi naptól magától újraszámolódnak (pl. korábbra tett kezdőnapnál a hiányzó hónapok is lezárulnak); kézzel: `hu_rezsi.lezartak_ujraszamolasa`. A 2.4.4-től a **díj-beállítás** módosítása után is magától újraszámolódnak a lezárt időszakok, a díjszabás (illetve a mérő) kezdetétől: szolgáltató (terület), díjszabás és annak kezdete, „Kedvezményes (rezsicsökkentett) keret jár”, csatornadíj, a H-tarifa vagy az A2 két regisztere, a gáz fizetési módja, a fogyasztói közösség és a napelem módja. Ha egy régi időszak nem számolható újra (nincs mögötte mérés, pl. a v1-ből átvett), a régi sora marad. A 2.4.4 első indulásakor csak feljegyzi a mostani beállítást, semmit nem számol újra – ha a lezárt időszakaid egy korábbi módosítás miatt rossz összeget mutatnak, egyszer futtasd le kézzel: `hu_rezsi.lezartak_ujraszamolasa` (Fejlesztői eszközök → Műveletek, a fiók kiválasztásával, az „Ettől” mező üresen). Ha a számlamappa, a számla-mérők, a díjszabás vagy a mérő kezdő adatai megváltoznak, a mappát magától újraolvassa (a kézzel rögzített számlák maradnak).
 
 **Fiók törlése:** a fiók sorában ⋮ → **Törlés**. A fiók tárolt adatai (leolvasások, számlák, lezárt időszakok) is törlődnek.
+
+**Előfizetések és biztosítások** (2.11.0): ennél a fióktípusnál a varázsló a név és a közmű után csak azt kérdezi, beleszámítson-e a rezsibe; a tételeket a **Tétel hozzáadása** gombbal vagy a panelen veszed fel – lásd [6.7.5](#675-előfizetések-és-biztosítások-tételes-fiók).
 
 ### 4.3 Ajánlott sorrend az első napon
 
@@ -512,6 +515,57 @@ A lakásba a fűtés és a használati melegvíz a távhőszolgáltatótól jön
 - **DKV:** a feladó (`dkv-mobility.com`) ismert: az e-mailes felderítés fiókot ajánl, egy gombnyomással kész.
 - **Több kártya ugyanattól a kibocsátótól** (2.10.1): kártyánként egy fiók; a fiók beállításában (E-mailes számlák → Haladó) a „Szerződésszám, kártya- vagy ügyfélszám” mezőbe írd be a számlán szereplő kártya- vagy ügyfélszámot: annak a levélnek a számlája kerül ide, amelyben ez szerepel.
 
+### 6.7.5 Előfizetések és biztosítások (tételes fiók)
+
+A fix díjú, rendszeres kiadásokat – streaming, mobil- és internetes előfizetés, lakás-, gépjármű- és életbiztosítás,
+egyesületi tagdíj – egy fiókban, **tételenként** követi. Mérő, díjszabás és beolvasott számla nem kell: a díjakat a
+tételek adataiból maga állítja elő. (2.11.0; a panelen 2.12.0-tól.)
+
+- **Fiók:** Fiók hozzáadása → közmű: **Előfizetések és biztosítások**. A következő lépésben csak a fiók neve és a
+  „Beleszámít a rezsibe” kérdés van (alapból *Nem*: az összeg az „Egyéb kiadások” között látszik, a Fizetendőben benne
+  van – lásd [6.10](#610-rezsi-és-egyéb-kiadások-2100)). Több ilyen fiók is lehet (pl. „Előfizetések” és „Biztosítások”).
+- **Tétel felvétele:** a Beállításokban a Rezsikövető oldalán **Tétel hozzáadása**, vagy a panelen a fiók kártyáján
+  **Új tétel** (ugyanazok a mezők, ugyanaz az ellenőrzés):
+
+  | Mező | Mit írj be |
+  |---|---|
+  | Név | pl. „Streaming”, „Lakásbiztosítás” |
+  | Fiók | melyik előfizetéses fiókba tartozik (ha több van) |
+  | Szolgáltató | szabad szöveg, elhagyható |
+  | Összeg | **egy esedékesség** összege forintban (éves biztosításnál az éves díj, negyedévesnél a negyedéves) |
+  | Gyakoriság | havonta, negyedévente, félévente, évente |
+  | Esedékesség napja | 1–31; rövidebb hónapban a hónap utolsó napja (a 31-ére eső tétel februárban 28-án / 29-én) |
+  | Esedékesség hónapja | csak nem havi tételnél: egy esedékesség hónapja – a többi ebből következik (negyedévesnél pl. március → márc., jún., szept., dec.) |
+  | Fizetési mód | bankkártya, csoportos beszedés, átutalás |
+  | Pénznem (2.13.0) | alapból HUF; devizás tételnél EUR, USD, GBP, CHF… – az összeg ekkor a devizában, két tizedesig |
+
+- **Mikortól:** az első esedékesség a felvétel hónapjától számít – ha a tétel napja a hónapban már elmúlt, az e havi
+  díj is bekerül (kártyánál, beszedésnél fizetettként). Az esedékesség naptári nap: hétvégére, ünnepre eső napot nem
+  tol el.
+- **Fizetve:**
+  - **bankkártya, csoportos beszedés:** az esedékesség napján magától fizetett („automatikus”); határidő-értesítés
+    nem megy róla;
+  - **átutalás:** a panelen a tétel sorában (vagy a fiók Díjak listájában) a pipával jelölöd fizetettnek – addig
+    fizetendő, a határidő (az esedékesség napja) után lejárt, és a határidő-értesítés is szól róla.
+- **Devizában fizetett tétel (2.13.0):** a forintot az **MNB hivatalos napi középárfolyamából** számolja – csak akkor
+  kér le, ha van devizás tétel, a letöltött árfolyamok megmaradnak. A még el nem esett díj a legutóbbi árfolyammal
+  becsült (≈), az elesett az esedékesség napján érvényes árfolyamon áll meg (hétvégén, ünnepen a megelőző munkanapé).
+  A kártyás devizaváltásnál a bank a saját árfolyamán terhel: a **valódi terhelt forintot** a fiók **Díjak** listájában
+  a díj sorában adhatod meg (rendszergazda) – ez felülírja a számoltat; üresre törölve vissza az árfolyamhoz.
+- **Módosítás:** a Beállításokban a tétel sorában ⚙, a panelen a ceruza gomb. Az új összeg, nap vagy gyakoriság **csak a még el
+  nem esett díjakat** érinti: a már elesett és a kézzel fizetettnek jelölt díj marad, ahogy volt.
+- **Törlés:** a tétel törlésekor a már elesett díjai (az előzmény) megmaradnak; a fiók törlésekor a tételei is
+  törlődnek.
+- **Ahol látszik:**
+  - a panelen a fiók kártyája tétel-táblázat ([7.2a](#72a-előfizetések-és-biztosítások-kártyája-2120));
+  - szenzorok: havi díj (a tételek havi átlaga), éves díj, e havi esedékes tételek, következő esedékesség, utolsó és
+    12 havi díjak ([11](#11-entitások));
+  - a `hu_rezsi.osszesites` szolgáltatás válaszában tételenként ([12](#12-szolgáltatások-haladó));
+  - a **Ház és rezsi kártyán** (Energia-ütemező 1.6.0+) a Számla és a Szerződés felugróban a fiók sora alatt
+    behúzva, tételenként.
+- **Ami nincs:** mérőállás, díjszabás, éves elszámolás, számlakifogás, folyószámla-lezárás – ezek a menüben sem
+  jelennek meg. Számlát (PDF-et) a fiókhoz nem kell feltölteni, és e-mailből sem keres hozzá.
+
 ### 6.8 Szigetüzem (kísérleti)
 
 Szigetüzemi – vagy hálózati tartalékos, generátoros – energiarendszer követése **csak kWh-ban**: nincs Ft, és a rezsiösszegbe nem számít. Nem a napelemes villanyfiók (HMKE) része, hanem külön rendszer az otthon alatt (Krissz55555 specifikációja, `docs/terv/06_SZIGETUZEM.md`).
@@ -579,6 +633,9 @@ A bal oldali menüben: **Rezsikövető**. (Mobilon a bal felső ☰ gombbal nyí
 **Több otthon:** ha több háztartást is felvettél (pl. a saját otthonod és egy szülőé), a fejléc alatt **fülsor** jelenik meg, mint a böngészőben: minden otthonnak egy fül, rajta a neve és az e havi esedékes összeg; narancs pötty jelzi, ha ott teendő van. Mindig csak a kiválasztott otthon kártyái látszanak; a panel böngészőnként megjegyzi az utoljára nyitott fület. (Billentyűzettel: ← →.)
 
 ### 7.0 Lapozós nézet: Fiókok és Témák (2.3.0)
+
+**Széles monitoron** (1600 px-nél szélesebb ablak, 2.13.0) a panel magától szélesebb – legfeljebb 2400 px –, a fiók
+kártyája négy oszlopba rendeződik; beállítani nem kell.
 
 Szélesebb kijelzőn (900 px felett: tablet fekvő helyzetben, notebook, asztali gép) a panel nem egymás alá rakja a kártyákat, hanem **lapokra** bontja az otthont. Az otthonok fülei alatt egy második fülsor van, jobbra a nézetváltó: **Fiókok** · **Témák**.
 
@@ -729,6 +786,8 @@ A víznél a **Díj a mért fogyasztás szerint** táblázat tételesen mutatja:
 
 A tételes fiók kártyája nem mér és nem számol díjszabást, ezért fejléc helyett **tétel-táblázatot** mutat:
 
+![Előfizetések kártyája: fent a havi és az e havi díj, alatta a tétel-táblázat – lejárt, nem e havi, fizetendő és automatikusan fizetett tétel](kepek/40_kartya_elofizetesek.png)
+
 - **Fent:** a *Havi díj* (a tételek havi átlaga; alatta évente és a tételek száma) és az *Ebben a hónapban* esedékes
   összeg (fizetve, fizetendő, piros: lejárt).
 - **Táblázat:** tételenként a név és a szolgáltató, az összeg (negyedéves, féléves, évesnél a havi átlag is), az
@@ -736,11 +795,12 @@ A tételes fiók kártyája nem mér és nem számol díjszabást, ezért fejlé
   csoportos beszedésnél „automatikus”, az esedékesség napján), *fizetendő* (dátummal), *lejárt*, vagy *ebben a
   hónapban nincs*; alatta a következő esedékesség.
 - **Fizetve-pipa:** az átutalásos tétel e havi díja a sor pipájával jelölhető fizetettnek (és visszavonható).
-- **✎ / 🗑:** a tétel módosítása (ugyanazok a mezők, mint a Beállításokban; az új összeg csak a még el nem esett
+- **Ceruza / kuka gomb:** a tétel módosítása (ugyanazok a mezők, mint a Beállításokban; az új összeg csak a még el nem esett
   díjat érinti) és törlése (az előzmény megmarad). **Új tétel:** a kártya alján.
 - **Díjak:** a tételekből készült díjak listája hónaponként, fizetve-pipával és a fizetés dátumával.
 
-Keskeny kijelzőn a táblázat tételenként két oszlopba rendeződik. A tételes fiók nem szerepel a Mátrixban és a
+Devizás tételnél az összeg oszlopban a devizaösszeg, alatta a forint (≈, ill. „terhelt”, ha kézzel megadtad);
+árfolyam híján „nincs árfolyam”. Keskeny kijelzőn a táblázat tételenként két oszlopba rendeződik. A tételes fiók nem szerepel a Mátrixban és a
 Fogyasztás / Egyenleg / Mérők témában; a Számlák témában a sora az e havi és a 12 havi összeget mutatja.
 
 ### 7.3 A kártya gombjai
@@ -1198,6 +1258,9 @@ Minden fiók egy **eszköz** a saját entitásaival (az entitásnevek elején a 
 | Várható éves költség, Várható éves egyenleg | részszámlás fióknál |
 | Várható elszámolás | „ha ma lenne az elszámolás” |
 | Havi fizetendő (átalány) | átalányos fióknál |
+| Havi díj (tételek átlaga) (előfizetéses fiók, 2.11.0) | Ft – a tételek havi átlaga (a negyedéves díj harmada, az éves tizenketted része…); attribútumban a tétellista (tételenként összeg, gyakoriság, esedékesség, fizetési mód, e havi állapot) |
+| Éves díj (tételek) (előfizetéses fiók) | Ft – a tételek egy évre eső díja |
+| E havi esedékes tételek (előfizetéses fiók) | Ft – az e hónapban esedékes díjak összege; attribútumban `fizetve`, `fizetendo`, `lejart` és a tételek |
 | Utolsó számla, Számlák az utolsó 12 hónapban, Következő számla várható | számlamappás / számlás fióknál |
 | Szolgáltató, Számlázási ütem, Elszámolási ciklus, Következő elszámolás | szöveges/dátum |
 | Betáplálás, Betáplálás jóváírása, Napelemes egyenleg | napelemes fióknál |
@@ -1389,6 +1452,16 @@ A Rezsikövető a számlán álló mérő gyári számát a fiók **Számla-mér
 - **Más szám áll a Számla-mérők mezőben:** elírás. A fiók beállításai → Számlák lépés: írd be a számlán álló gyári számot (több mérőnél vesszővel). Mérőcsere után nem kell átírni: a 2.4.10-től a fiók a Mérőállás ablakban rögzített cserével felvett új mérő és a lecserélt régi számláit is elfogadja.
 - **MVM gázszámla e-mailből (csak PDF):** a 2.4.10 előtt a gáz-PDF-ből a mérő gyári száma nem jött ki, így a Számla-mérők mezővel minden számla „más mérő” lett. Frissíts 2.4.10-re, majd olvastasd be újra a fiók számláit (**Rezsikövető: Számlák újraolvasása**).
 - **Tényleg más mérő számlája:** közös mappában a másik fiók (pl. az A1 mellett a H) számlája – ez rendben van, annál a fióknál bekerül.
+
+**Az előfizetéses fióknál egy tétel díja „fizetve” lett, pedig nem fizettem.**
+Bankkártyás és csoportos beszedéses tételt a Rezsikövető az esedékesség napján magától fizetettnek veszi („automatikus”).
+Ha a terhelés elmaradt, a tétel sorában (vagy a fiók Díjak listájában) vedd ki a pipát, és fizetés után tedd vissza –
+a kézi jelölés felülírja az automatikusat. Ha a tételt valójában átutalással fizeted, módosítsd a fizetési módját.
+
+**Most vettem fel egy éves biztosítást, és az idei díja is megjelent.**
+Az első esedékesség a felvétel hónapjától számít: ha az esedékesség hónapja ez a hónap, az e havi díj bekerül (a nap
+akkor is, ha már elmúlt). Ha az idei díjat már korábban rendezted, jelöld fizetettnek; ha nem tartozik ide, a tétel
+hónapját állítsd a következő esedékességre.
 
 **A szemétszállítás (MOHU) díja túl kevés vagy túl sok.**
 A MOHU díja településenként, edényméret és ürítési gyakoriság szerint más; a beépített (negyedévi 5 772 Ft) csak kiindulás. Add meg a saját díjad a kártya **Saját díjak** gombjával (13.1), vagy várd meg a második egyforma negyedéves számlát: ha a havidíjat kézzel nem adtad meg, a Rezsikövető a számlákból átveszi (13.2). Egy eltérő számlánál a figyelmeztetés gombjai döntenek: **Ez az új havidíj** vagy **Egyszeri eltérés – rendben** (13.3).

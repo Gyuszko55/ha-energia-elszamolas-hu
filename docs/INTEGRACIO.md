@@ -197,6 +197,61 @@ A háztartáson: **Rezsi eddig összesen**, **Rezsi várható összesen**, **Rez
 - **Mobil (2.3.0b4):** `.lapos.keskeny` – tapadó fülsor (`top: 56px`), a fiók lapja a sima kártya (hasábok nélkül), `.mobilemail` (összecsukott e-mailes blokk), `.nagyszamok` két oszlopban.
 - **Delegált figyelők:** `_egyszer(kulcs, fn)` – a shadow-gyökér szintű figyelők egyszer kötődnek (korábban minden `_rajzol` újra bekötötte őket).
 
+## Előfizetések és biztosítások – tételes fiók (2.11.0)
+
+- **Típus:** `fioktipusok.py` `elofizetes` (sorrend 9, `kategoria` `egyeb`, `mert` nem, `osszeg`/`utem` `tetelek`,
+  `bizonylat` `tetel`, `havidij` és `elmaradt_jelzes` nem, `azonosito` `nincs`, `egyseg` `db`, alap díjszabás
+  `elofizetes/tetelek` – sablon, díj nincs benne). Segéd: `beallitas.tetelekbol(data)` (a leíró `osszeg == "tetelek"`).
+  A fiók varázslója rövid úton megy (`FiokFlow.async_step_tetelfiok`: név, kategória; szolgáltató `egyedi`).
+- **Tétel = subentry `tetel`** (`const.TETEL`, `TetelFlow`; a fiók subentry mellett, ugyanabban az otthonban). Adat:
+  `fiok` (a tételes fiók subentry-azonosítója), `kulcs` (stabil, 10 hexa, a számla-sorszám része), `szolgaltato`,
+  `osszeg` (egy esedékesség, Ft), `gyakorisag` (`havi` / `negyedeves` / `feleves` / `eves`), `nap` (1–31),
+  `honap` (nem havinál kötelező: egy esedékesség hónapja), `fizetesi_mod` (`kartya` / `beszedes` / `atutalas`), `tol`
+  (a felvétel hónapjának 1-je). A cím a tétel neve. Az ellenőrzés közös: `elofizetes.ervenyesit(adat, ma)` →
+  `(adat, hibak)`; a HA-űrlap (`step_id` `user` / `reconfigure`) és a panel websocketje (lent) is ezt hívja.
+- **`elofizetes.py`** (tiszta modul, HA-import nélkül): `esedekessegek` (a 31-ére eső nap rövidebb hónapban az utolsó
+  nap), `kovetkezo`, `havi_atlag`, `eves`, `sorszam` (`T-<kulcs>-<ÉÉÉÉ-HH>`), `szamla`, `szinkron`, `esedekes`,
+  `tetel_lista`.
+- **Számolás:** a koordinátor `_szamol`-ja a mérős ágak előtt ágazik el (`_tetel_fiok`). A `szinkron(tarolt, tetelek, ma)`
+  tételenként és esedékességenként számlát állít elő a fiók tárolt `szamlak`-jában (`forras` `tetel`, kelte = határidő =
+  az esedékesség napja, `auto_fizetes` kártyánál és beszedésnél), az ablak `max(tol, ma − 13 hónap)` … a folyó hónap
+  vége. **Befagy** (nem írja át, nem törli), ami már elesett (kelte ≤ ma) vagy kézzel fizetett; a többit a tételhez
+  igazítja – így a módosítás csak a jövőt érinti, a törölt tétel előzménye megmarad. Ettől a fizetési állapot
+  (`fizetes.allapot`: `auto_fizetes` és határidő ≤ ma → fizetve, forrás `kartya` / `beszedes`), a kézi fizetés
+  (`hu_rezsi/fizetes`), a Fizetendő, a folyószámla, a CSV és a mentés a meglévő úton működik.
+  `esedekes()` a `szamla_import.esedekes` kulcsaival ad szótárat (e havi tétel-számlák, `e_havi_varhato` 0), ezért a
+  háztartás-összegek és a `targyho` nem igényel külön ágat. A határidő-értesítés az `auto_fizetes` számlát kihagyja.
+- **Újratöltés nélkül:** `__init__._lenyomat` a `tetel` subentryket kihagyja; ha csak a tételek változnak
+  (`_tetel_lenyomat`), az update listener `async_request_refresh`-t kér, nem tölti újra az otthont.
+- **Fiók törlése:** a gazdátlan tételeket a koordinátor törli (`async_remove_subentry`, naplózva). Mentésből
+  visszaállításkor (`mentes_ha.py`) a tételek `fiok` mezője az új fiók-azonosítóra képződik le.
+- **Szenzorok** (tételes fióknál csak ezek): `tetel_havi` (Havi díj – tételek átlaga; attribútum `tetelek`),
+  `tetel_eves`, `tetel_e_havi` (E havi esedékes tételek; `fizetve`, `fizetendo`, `lejart`), és a közös `utolso_szamla`,
+  `eves_szamlaosszeg`, `kovetkezo_szamla`, `szolgaltato`.
+- **Nem érhető el** tételes fióknál (a mérő nélküli fiókokra vonatkozó `fix_dijas` védelmek szerint, a panel menüje
+  is elrejti): mérőállás, éves elszámolás és kimutatás, számlakifogás, folyószámla-lezárás; az e-mailes felderítés
+  nem ajánlja (nincs ismert feladó).
+
+### Deviza (2.13.0)
+
+- **Tétel:** `penznem` (hiányzik = HUF; `elofizetes.PENZNEMEK`), devizában az `osszeg` szövegként két tizedesig.
+  Forint: `elofizetes.ft(t, nap, arf)`, ahol `arf(penznem, nap)` → `(Ft/egység, az árfolyam napja)` vagy `None`.
+- **Előállított díj:** devizásnál `deviza`, `penznem`, `arfolyam`, `arfolyam_datum`; az `osszeg` forint. Árfolyam (és
+  kézi összeg) híján nem készül díj, a tétel `arfolyam_hiba`. A befagyott (elesett) devizás díjnál a szinkron még a
+  forintot igazítja: a kézi terhelt összegre (`tarolt["tetel_terhelt"]` sorszám → Ft, `terhelt: true`), ennek híján az
+  esedékesség napján érvényes árfolyamra (ha a díj készültekor az még nem volt meg) – a tétel módosítása az elesett
+  díj devizaösszegét nem írja át.
+- **`arfolyam.py`:** `Arfolyamok` (integráció szintű, `hass.data[hu_rezsi]["arfolyam"]`, tár `hu_rezsi_arfolyam`,
+  420 napig): az MNB `GetExchangeRates` SOAP (`http://www.mnb.hu/arfolyamok.asmx` – a https 404-et ad), csak a
+  használt pénznemekre; új pénznemnél a legkorábbi díjtól, különben az utolsó tárolt nap után; ha a mai még nincs meg,
+  legfeljebb 3 óránként (új pénznemnél 15 percenként) próbálja újra. A válasz szigorúan ellenőrzött (`feldolgoz`:
+  jól formált boríték és lista, dátum, kód, sáv), hibánál a tárolt marad. Keresés (`keres`): a nap vagy előtte utolsó
+  közzétett; jövőre a legutóbbi. A koordinátor a tételes fiókok előtt hívja (`arfolyam_frissit`), a panel gyors útja
+  (`tetel_frissites`) is.
+- **Websocket (`require_admin`):** `hu_rezsi/tetel_terhelt` `{entry_id, sid, sorszam, osszeg_ft | null}` – csak
+  devizás tétel-díjra (`nincs_szamla`).
+- **Szenzor-attribútum:** a tétellistában devizásnál `penznem`, `osszeg_deviza`, `arfolyam`.
+
 ## Panel: tételes (előfizetéses) fiók (2.12.0)
 
 - **`hu_rezsi/adatok`:** tételes fióknál (`beallitas.tetelekbol`) a fiókadat `panel._tetel_fiok_adat`-ból jön:

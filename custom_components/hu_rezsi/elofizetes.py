@@ -14,6 +14,12 @@ Szinkron: az előállított számla „befagy”, ha az esedékessége elmúlt (
 hozzá – ezt a tétel későbbi módosítása vagy törlése nem írja át (az előzmény megmarad). A még el nem esett e havi
 számlát a szinkron a tétel szerint frissíti, ill. törli.
 
+Deviza (2.13.0): a tétel összege lehet más pénznemben (pl. EUR). A forint az MNB hivatalos középárfolyamából jön
+(`arf(penznem, nap)` → (Ft/egység, az árfolyam napja) vagy None; a lekérés az `arfolyam` modulban): a még el nem esett
+díj a legutóbbi árfolyammal becsült, az elesett az esedékesség napján érvényes árfolyamon áll meg (ha az akkor még nem
+volt meg, az első adandó alkalommal arra igazodik). A valódi terhelt forint kézzel megadható (`tarolt["tetel_terhelt"]`
+sorszám → Ft) – az felülírja az árfolyamból számoltat.
+
 Tiszta Python, Home Assistant-import nélkül (a tesztek a csomag mappájából közvetlenül töltik).
 """
 
@@ -23,13 +29,18 @@ import uuid
 from calendar import monthrange
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Callable
 
 FORRAS = "tetel"
 GYAKORISAG: dict[str, int] = {"havi": 1, "negyedeves": 3, "feleves": 6, "eves": 12}
 FIZETESI_MOD: dict[str, str] = {"beszedes": "csoportos beszedés", "kartya": "bankkártya", "atutalas": "átutalás"}
 AUTO_MODOK = frozenset({"beszedes", "kartya"})
 VISSZA_HONAP = 13  # az előállított számlák ablaka a múltba (a felvételkor legfeljebb ennyi hónapra vissza)
+HUF = "HUF"
+# 2.13.0: választható pénznemek (az MNB napi árfolyamlistájából a gyakoriak); a HUF az alap
+PENZNEMEK: tuple[str, ...] = (HUF, "EUR", "USD", "GBP", "CHF", "CZK", "PLN", "RON", "SEK", "NOK", "DKK", "JPY", "CAD",
+                              "AUD", "CNY", "TRY")
+Arf = Callable[[str, date], "tuple[Decimal, date] | None"]
 
 # Mezőnevek (a tétel alárendelt bejegyzés adatai; a név a bejegyzés címe)
 CONF_FIOK = "fiok"
@@ -41,6 +52,8 @@ CONF_NAP = "nap"
 CONF_HONAP = "honap"
 CONF_FIZETESI_MOD = "fizetesi_mod"
 CONF_TOL = "tol"
+CONF_PENZNEM = "penznem"
+TERHELT = "tetel_terhelt"  # tarolt-kulcs: sorszám → a valódi terhelt forint (devizás tételnél kézzel)
 
 
 def _d(x: Any) -> date | None:
@@ -99,14 +112,33 @@ def kovetkezo(t: dict[str, Any], ma: date, ma_is: bool = False) -> date | None:
     return None
 
 
-def havi_atlag(t: dict[str, Any]) -> int:
-    """A tétel havi terhe (az éves díj tizenketted része), egész forintra kerekítve."""
-    return int((Decimal(t[CONF_OSSZEG]) / honapok(t[CONF_GYAKORISAG])).quantize(Decimal(1)))
+def penznem(t: dict[str, Any]) -> str:
+    return str(t.get(CONF_PENZNEM) or HUF)
 
 
-def eves(t: dict[str, Any]) -> int:
-    """A tétel egy évre eső díja."""
-    return int(Decimal(t[CONF_OSSZEG]) * 12 / honapok(t[CONF_GYAKORISAG]))
+def devizas(t: dict[str, Any]) -> bool:
+    return penznem(t) != HUF
+
+
+def ft(t: dict[str, Any], nap: date | None = None, arf: Arf | None = None) -> int | None:
+    """Egy esedékesség forintban: forintos tételnél az összeg, devizásnál az összeg × a nap (jövőnél a legutóbbi)
+    árfolyama; árfolyam híján None."""
+    if not devizas(t):
+        return int(Decimal(str(t[CONF_OSSZEG])))
+    a = arf(penznem(t), nap or date.today()) if arf else None
+    return int((Decimal(str(t[CONF_OSSZEG])) * a[0]).quantize(Decimal(1))) if a else None
+
+
+def havi_atlag(t: dict[str, Any], arf: Arf | None = None, ma: date | None = None) -> int | None:
+    """A tétel havi terhe (az éves díj tizenketted része), egész forintra kerekítve (devizásnál a mai árfolyamon)."""
+    f = ft(t, ma, arf)
+    return None if f is None else int((Decimal(f) / honapok(t[CONF_GYAKORISAG])).quantize(Decimal(1)))
+
+
+def eves(t: dict[str, Any], arf: Arf | None = None, ma: date | None = None) -> int | None:
+    """A tétel egy évre eső díja forintban."""
+    f = ft(t, ma, arf)
+    return None if f is None else int(Decimal(f) * 12 / honapok(t[CONF_GYAKORISAG]))
 
 
 def ervenyesit(adat: dict[str, Any], ma: date | None = None) -> tuple[dict[str, Any], dict[str, str]]:
@@ -120,11 +152,24 @@ def ervenyesit(adat: dict[str, Any], ma: date | None = None) -> tuple[dict[str, 
         ki[CONF_FIOK] = str(adat[CONF_FIOK])
     ki[CONF_KULCS] = str(adat.get(CONF_KULCS) or uuid.uuid4().hex[:10])
     ki[CONF_SZOLGALTATO] = str(adat.get(CONF_SZOLGALTATO) or "").strip()
+    pn = str(adat.get(CONF_PENZNEM) or HUF).upper()
+    if pn not in PENZNEMEK:
+        hibak[CONF_PENZNEM] = "penznem_rossz"
+    elif pn != HUF:
+        ki[CONF_PENZNEM] = pn
     try:
-        osszeg = Decimal(str(adat.get(CONF_OSSZEG)).replace(" ", "").replace(",", "."))
+        osszeg = Decimal(str(adat.get(CONF_OSSZEG)).replace(" ", "").replace("\u00a0", "").replace(",", "."))
         if not osszeg.is_finite() or osszeg <= 0:
             raise InvalidOperation
-        ki[CONF_OSSZEG] = int(osszeg.quantize(Decimal(1)))
+        if pn not in (HUF,) and pn in PENZNEMEK:
+            # devizában két tizedes (centre kerekítve), szövegként tárolva – a subentry-adat JSON
+            if osszeg.quantize(Decimal("0.01")) <= 0:
+                raise InvalidOperation
+            ki[CONF_OSSZEG] = str(osszeg.quantize(Decimal("0.01")))
+        else:
+            ki[CONF_OSSZEG] = int(osszeg.quantize(Decimal(1)))
+            if ki[CONF_OSSZEG] <= 0:
+                raise InvalidOperation
     except (InvalidOperation, ValueError, TypeError):
         hibak[CONF_OSSZEG] = "osszeg_rossz"
     gy = adat.get(CONF_GYAKORISAG)
@@ -165,40 +210,85 @@ def sorszam(kulcs: str, esedekesseg: date) -> str:
     return f"T-{kulcs}-{esedekesseg:%Y-%m}"
 
 
-def szamla(t: dict[str, Any], esedekesseg: date) -> dict[str, Any]:
-    """Az előállított számla a tárolt számlák formájában (szamla_import.szamla_meta + fizetési adatok)."""
+def szamla(t: dict[str, Any], esedekesseg: date, arf: Arf | None = None, terhelt: int | None = None) -> dict[str, Any] | None:
+    """Az előállított számla a tárolt számlák formájában (szamla_import.szamla_meta + fizetési adatok). Devizás tételnél
+    az árfolyammal (vagy a kézzel megadott terhelt forinttal); árfolyam és terhelt összeg híján None (nem készül)."""
+    dev: dict[str, Any] = {}
+    if devizas(t):
+        a = arf(penznem(t), esedekesseg) if arf else None
+        if a is None and terhelt is None:
+            return None
+        dev = {"deviza": str(t[CONF_OSSZEG]), "penznem": penznem(t),
+               "arfolyam": str(a[0]) if a else None, "arfolyam_datum": a[1].isoformat() if a else None}
+        osszeg = terhelt if terhelt is not None else int((Decimal(str(t[CONF_OSSZEG])) * a[0]).quantize(Decimal(1)))
+        if terhelt is not None:
+            dev["terhelt"] = True
+    else:
+        osszeg = int(t[CONF_OSSZEG])
     return {
-        "kelte": esedekesseg.isoformat(), "osszeg": str(int(t[CONF_OSSZEG])), "tipus": "egyeb", "forras": FORRAS,
+        "kelte": esedekesseg.isoformat(), "osszeg": str(int(osszeg)), "tipus": "egyeb", "forras": FORRAS,
         "fajl": "", "idoszak": None, "utolso_valodi_allas": None, "hatarido": esedekesseg.isoformat(),
         "fizetesi_mod": FIZETESI_MOD[t[CONF_FIZETESI_MOD]], "auto_fizetes": t[CONF_FIZETESI_MOD] in AUTO_MODOK,
-        "tetel": t[CONF_KULCS], "nev": t.get("nev") or "", "szolgaltato": t.get(CONF_SZOLGALTATO) or "",
+        "tetel": t[CONF_KULCS], "nev": t.get("nev") or "", "szolgaltato": t.get(CONF_SZOLGALTATO) or "", **dev,
     }
 
 
-def _kivant(tetelek: list[dict[str, Any]], ma: date) -> dict[str, dict[str, Any]]:
+def legkorabbi(tetelek: list[dict[str, Any]], ma: date) -> date:
+    """A legkorábbi nap, amelyre előállított számla készülhet (az árfolyam-lekérés kezdete)."""
+    also = _honap_mulva(ma.replace(day=1), -VISSZA_HONAP)
+    return max(also, min((_d(t.get(CONF_TOL)) or ma.replace(day=1) for t in tetelek), default=ma.replace(day=1)))
+
+
+def _kivant(tetelek: list[dict[str, Any]], ma: date, arf: Arf | None = None,
+            terhelt: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """A tételek szerint ma létező előállított számlák: a tol (legfeljebb VISSZA_HONAP hónapra vissza)-tól a folyó
     hónap végéig."""
     ki: dict[str, dict[str, Any]] = {}
     also = _honap_mulva(ma.replace(day=1), -VISSZA_HONAP)
+    terhelt = terhelt or {}
     for t in tetelek:
         tol = _d(t.get(CONF_TOL)) or ma.replace(day=1)
         for e in esedekessegek(t, max(tol, also), _ho_vege(ma)):
-            ki[sorszam(t[CONF_KULCS], e)] = szamla(t, e)
+            s = sorszam(t[CONF_KULCS], e)
+            if (x := szamla(t, e, arf, terhelt.get(s))) is not None:
+                ki[s] = x
     return ki
 
 
-def szinkron(tarolt: dict[str, Any], tetelek: list[dict[str, Any]], ma: date) -> bool:
+def _deviza_igazit(x: dict[str, Any], kelte: date, arf: Arf | None, terhelt: Any) -> dict[str, Any] | None:
+    """Az elesett (befagyott) devizás számla forintja: a kézi terhelt összeg, ennek híján az esedékesség napján érvényes
+    árfolyam (ha az a számla készültekor még nem volt meg). Vissza: az új számla, vagy None, ha nem kell változtatni."""
+    if terhelt is not None:
+        uj = {**x, "osszeg": str(int(terhelt)), "terhelt": True}
+    else:
+        a = arf(x["penznem"], kelte) if arf else None
+        if a is None:
+            return None
+        uj = {k: v for k, v in x.items() if k != "terhelt"}
+        uj.update(osszeg=str(int((Decimal(str(x["deviza"])) * a[0]).quantize(Decimal(1)))),
+                  arfolyam=str(a[0]), arfolyam_datum=a[1].isoformat())
+    return None if uj == x else uj
+
+
+def szinkron(tarolt: dict[str, Any], tetelek: list[dict[str, Any]], ma: date, arf: Arf | None = None) -> bool:
     """Az előállított számlák igazítása a tételekhez. Vissza: változott-e valami (mentés kell)."""
     szamlak = tarolt.setdefault("szamlak", {})
     fizetesek = tarolt.get("fizetesek") or {}
-    kivant = _kivant(tetelek, ma)
+    terhelt = tarolt.get(TERHELT) or {}
+    kivant = _kivant(tetelek, ma, arf, terhelt)
     valt = False
 
     def fagyott(s: str, x: dict[str, Any]) -> bool:
         return (_d(x.get("kelte")) or ma) <= ma or s in fizetesek
 
     for s, x in list(szamlak.items()):
-        if x.get("forras") != FORRAS or fagyott(s, x):
+        if x.get("forras") != FORRAS:
+            continue
+        if fagyott(s, x):
+            # 2.13.0: a befagyott devizás díj forintja még igazodik (esedékesség napi árfolyam / kézi terhelt összeg)
+            if x.get("penznem") and (uj := _deviza_igazit(x, _d(x.get("kelte")) or ma, arf, terhelt.get(s))) is not None:
+                szamlak[s] = uj
+                valt = True
             continue
         if s not in kivant:
             del szamlak[s]
@@ -213,7 +303,7 @@ def szinkron(tarolt: dict[str, Any], tetelek: list[dict[str, Any]], ma: date) ->
     return valt
 
 
-def esedekes(tetelek: list[dict[str, Any]], tarolt: dict[str, Any], ma: date) -> dict[str, Any] | None:
+def esedekes(tetelek: list[dict[str, Any]], tarolt: dict[str, Any], ma: date, arf: Arf | None = None) -> dict[str, Any] | None:
     """A fiók esedékessége a szamla_import.esedekes alakjában (ugyanazok a kulcsok): az e havi számlák (előállított és
     kézi) a kiállított rész, várható nincs (minden tétel előre ismert), a következő a legkorábbi jövőbeli esedékesség."""
     ho_eleje = ma.replace(day=1)
@@ -238,7 +328,7 @@ def esedekes(tetelek: list[dict[str, Any]], tarolt: dict[str, Any], ma: date) ->
     return {
         "periodus_honap": 1,
         "kovetkezo_datum": kd,
-        "kovetkezo_osszeg": sum(int(t[CONF_OSSZEG]) for d, t in kov if d == kd),
+        "kovetkezo_osszeg": sum(f for d, t in kov if d == kd and (f := ft(t, d, arf)) is not None),
         "elmaradt": False,
         "e_havi_kiallitott": kiallitott,
         "e_havi_szamlak": [{"kelte": d.isoformat(), "osszeg": int(o), "sorszam": k} for d, o, k in e_havi],
@@ -247,20 +337,34 @@ def esedekes(tetelek: list[dict[str, Any]], tarolt: dict[str, Any], ma: date) ->
     }
 
 
-def tetel_lista(tetelek: list[dict[str, Any]], allapotok: dict[str, dict[str, Any]], ma: date) -> list[dict[str, Any]]:
+def tetel_lista(tetelek: list[dict[str, Any]], allapotok: dict[str, dict[str, Any]], ma: date, arf: Arf | None = None,
+                szamlak: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Tételenként a megjelenítéshez (szenzor-attribútum, összesítés, panel): az alapadatok, a havi és éves díj, az e havi
-    esedékesség és annak fizetési állapota, a következő esedékesség."""
+    esedékesség és annak fizetési állapota, a következő esedékesség. Devizás tételnél az `osszeg_ft` az e havi díj
+    forintja (ha van), különben a mai árfolyamon becsült; mellette `penznem`, `osszeg` (devizában), `arfolyam`."""
     ki = []
+    szamlak = szamlak or {}
     for t in sorted(tetelek, key=lambda x: (str(x.get("nev") or "").casefold(), x.get(CONF_KULCS, ""))):
         tol = _d(t.get(CONF_TOL))
         e_havi_d = next(iter(esedekessegek(t, max(ma.replace(day=1), tol) if tol else ma.replace(day=1), _ho_vege(ma))), None)
         s = sorszam(t[CONF_KULCS], e_havi_d) if e_havi_d else None
         al = (allapotok.get(s) or {}) if s else {}
+        dev: dict[str, Any] = {}
+        osszeg_ft = ft(t, ma, arf)
+        if devizas(t):
+            x = szamlak.get(s) if s else None
+            a = arf(penznem(t), ma) if arf else None
+            if x is not None:
+                osszeg_ft = int(x["osszeg"])
+            dev = {"penznem": penznem(t), "osszeg": float(Decimal(str(t[CONF_OSSZEG]))),
+                   "arfolyam": float((x or {}).get("arfolyam") or (a[0] if a else 0)) or None,
+                   "arfolyam_datum": (x or {}).get("arfolyam_datum") or (a[1].isoformat() if a else None),
+                   "terhelt": bool((x or {}).get("terhelt")), "arfolyam_hiba": osszeg_ft is None}
         ki.append({
             "sid": t.get("sid"), "kulcs": t[CONF_KULCS], "nev": t.get("nev") or "", "szolgaltato": t.get(CONF_SZOLGALTATO) or "",
-            "osszeg_ft": int(t[CONF_OSSZEG]), "gyakorisag": t[CONF_GYAKORISAG], "gyakorisag_honap": honapok(t[CONF_GYAKORISAG]),
+            "osszeg_ft": osszeg_ft, "gyakorisag": t[CONF_GYAKORISAG], "gyakorisag_honap": honapok(t[CONF_GYAKORISAG]),
             "nap": int(t[CONF_NAP]), "honap": t.get(CONF_HONAP), "fizetesi_mod": t[CONF_FIZETESI_MOD],
-            "havi_ft": havi_atlag(t), "eves_ft": eves(t),
+            "havi_ft": havi_atlag(t, arf, ma), "eves_ft": eves(t, arf, ma), **dev,
             "e_havi": e_havi_d is not None, "esedekes_datum": e_havi_d.isoformat() if e_havi_d else None,
             "kovetkezo_datum": (k.isoformat() if (k := kovetkezo(t, ma, ma_is=True)) else None),
             "sorszam": s, "fizetve": bool(al.get("fizetve")), "fizetve_datum": al.get("datum") if al.get("fizetve") else None,

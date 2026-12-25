@@ -310,16 +310,19 @@ def _ablak_leiras(ora: int) -> FiokLeiras:
 
 
 def _tetel_rovid(t: dict[str, Any]) -> dict[str, Any]:
-    return {"nev": t["nev"], "szolgaltato": t["szolgaltato"], "osszeg": t["osszeg_ft"], "gyakorisag": t["gyakorisag"],
-            "fizetesi_mod": t["fizetesi_mod"], "kovetkezo": t["kovetkezo_datum"]}
+    ki = {"nev": t["nev"], "szolgaltato": t["szolgaltato"], "osszeg": t["osszeg_ft"], "gyakorisag": t["gyakorisag"],
+          "fizetesi_mod": t["fizetesi_mod"], "kovetkezo": t["kovetkezo_datum"]}
+    if t.get("penznem"):  # 2.13.0: devizás tétel – az összeg devizában és az árfolyam is
+        ki.update(penznem=t["penznem"], osszeg_deviza=t["osszeg"], arfolyam=t.get("arfolyam"))
+    return ki
 
 
 def _tetel_e_havi_attr(a: FiokAllapot) -> dict[str, Any]:
     e = [t for t in a.tetelek if t["e_havi"]]
     return {
-        "fizetve": sum(t["osszeg_ft"] for t in e if t["fizetve"]),
-        "fizetendo": sum(t["osszeg_ft"] for t in e if not t["fizetve"]),
-        "lejart": sum(t["osszeg_ft"] for t in e if t["lejart"]),
+        "fizetve": sum(t["osszeg_ft"] or 0 for t in e if t["fizetve"]),
+        "fizetendo": sum(t["osszeg_ft"] or 0 for t in e if not t["fizetve"]),
+        "lejart": sum(t["osszeg_ft"] or 0 for t in e if t["lejart"]),
         "tetelek": [{"nev": t["nev"], "osszeg": t["osszeg_ft"], "esedekes": t["esedekes_datum"], "fizetve": t["fizetve"]} for t in e],
     }
 
@@ -332,7 +335,7 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         native_unit_of_measurement=PENZNEM,
         suggested_display_precision=0,
-        ertek=lambda a: sum(t["havi_ft"] for t in a.tetelek),
+        ertek=lambda a: sum(t["havi_ft"] or 0 for t in a.tetelek),
         attr=lambda a: {"tetelek_szama": len(a.tetelek), "tetelek": [_tetel_rovid(t) for t in a.tetelek]},
         elerheto=lambda a: a.tetelek is not None,
     ),
@@ -342,7 +345,7 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         native_unit_of_measurement=PENZNEM,
         suggested_display_precision=0,
-        ertek=lambda a: sum(t["eves_ft"] for t in a.tetelek),
+        ertek=lambda a: sum(t["eves_ft"] or 0 for t in a.tetelek),
         attr=lambda a: {"tetelek_szama": len(a.tetelek)},
         elerheto=lambda a: a.tetelek is not None,
     ),
@@ -352,7 +355,7 @@ FIOK_LEIRASOK: tuple[FiokLeiras, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         native_unit_of_measurement=PENZNEM,
         suggested_display_precision=0,
-        ertek=lambda a: sum(t["osszeg_ft"] for t in a.tetelek if t["e_havi"]),
+        ertek=lambda a: sum(t["osszeg_ft"] or 0 for t in a.tetelek if t["e_havi"]),
         attr=_tetel_e_havi_attr,
         elerheto=lambda a: a.tetelek is not None,
     ),

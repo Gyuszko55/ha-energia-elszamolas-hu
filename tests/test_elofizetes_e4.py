@@ -159,3 +159,13 @@ def test_tetel_frissites_csak_a_teteles_fiok():
     assert adat[0]["V"] is regi_villany, "a mérős fiókhoz nem nyúl"
     assert "Új tétel" in [t["nev"] for t in adat[0]["F"].tetelek] and "T-u1-2026-12" in tarolt["szamlak"]
     assert mentve == [1]
+
+
+def test_tetel_ment_devizas():
+    """2.13.0: a pénznem a panelről is átmegy (a websocket mezőlistáján), az összeg két tizedesig."""
+    _, subs, _ = _koord()
+    hass, naplo, _ = _hass(subs)
+    k = _hiv(panel.ws_tetel_ment, hass, {"type": "x", "entry_id": "E1", "tetel_sid": "T1", "nev": "Streaming",
+             "adat": {"fiok": "F", "penznem": "EUR", "osszeg": "11,49", "gyakorisag": "havi", "nap": 5, "fizetesi_mod": "kartya"}})
+    assert k.eredmeny == {"ok": True}
+    assert naplo[0][2]["penznem"] == "EUR" and naplo[0][2]["osszeg"] == "11.49"

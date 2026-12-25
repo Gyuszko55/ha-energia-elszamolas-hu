@@ -1,5 +1,21 @@
 # Változások
 
+## Rezsikövető 2.13.0 – 2026-12-26
+
+- **Devizás előfizetés és biztosítás:** a tételnél választható a pénznem (EUR, USD, GBP, CHF, CZK, PLN és további
+  gyakori pénznemek; alapból forint). Devizában az összeg két tizedesig adható meg.
+  - A forintot a Rezsikövető az **MNB hivatalos napi középárfolyamából** számolja (ingyenes, kulcs nélkül; csak akkor
+    kér le, ha van devizás tétel, és csak a használt pénznemeket). A letöltött árfolyamok megmaradnak, így
+    újraindításkor és az MNB elérhetetlenségekor is van mivel számolni.
+  - A még el nem esett díj a legutóbbi árfolyammal becsült; az elesett az **esedékesség napján érvényes**
+    árfolyamon áll meg (hétvégén, ünnepen a megelőző munkanapé).
+  - A **valódi terhelt forint** (a bankszámlakivonat szerint) a panelen a fiók Díjak listájában megadható – az
+    felülírja az árfolyamból számoltat; üresre törölve vissza az árfolyamhoz.
+  - A panelen a tétel sorában az összeg devizában, alatta a forint (≈); a szenzorok és az összesítés forintban
+    számolnak, a tétellistában a deviza és az árfolyam is ott van.
+- **Széles monitoron szélesebb panel:** 1600 px-nél szélesebb ablakban a panel magától kihasználja a szélességet
+  (legfeljebb 2400 px, eddig 1200 px), a fiók kártyája négy oszlopba rendeződik.
+
 ## Rezsikövető 2.12.0 – 2026-12-26
 
 - **Előfizetések a panelen:** a tételes (Előfizetések és biztosítások) fiók kártyája tétel-táblázat: tételenként név,

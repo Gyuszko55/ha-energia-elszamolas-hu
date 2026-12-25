@@ -131,7 +131,7 @@ def test_forditasok(nyelv):
     _, hibak2 = E.ervenyesit({"osszeg": 1, "gyakorisag": "eves", "nap": 1, "fizetesi_mod": "kartya"}, MA.date())
     assert set(hibak.values()) | set(hibak2.values()) | {"nev_kell"} <= set(tt["error"])
     assert {"user", "reconfigure"} <= set(tt["step"]) and "nincs_tetel_fiok" in tt["abort"]
-    assert set(tt["step"]["user"]["data"]) == {"nev", "fiok", "szolgaltato", "osszeg", "gyakorisag", "nap", "honap", "fizetesi_mod"}
+    assert set(tt["step"]["user"]["data"]) == {"nev", "fiok", "szolgaltato", "osszeg", "gyakorisag", "nap", "honap", "fizetesi_mod", "penznem"}  # 2.13.0: + penznem
     assert "tetelfiok" in t["config_subentries"]["fiok"]["step"]
     assert {"tetel_havi", "tetel_eves", "tetel_e_havi"} <= set(t["entity"]["sensor"])
 

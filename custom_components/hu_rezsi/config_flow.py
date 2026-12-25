@@ -731,8 +731,13 @@ class TetelFlow(ConfigSubentryFlow):
             vol.Required("fiok", default=fiok_alap): SelectSelector(
                 SelectSelectorConfig(options=[{"value": k, "label": v} for k, v in fiokok.items()], mode=SelectSelectorMode.DROPDOWN)),
             vol.Optional(elofizetes.CONF_SZOLGALTATO, **javasolt(elofizetes.CONF_SZOLGALTATO)): TextSelector(),
-            vol.Required(elofizetes.CONF_OSSZEG, **javasolt(elofizetes.CONF_OSSZEG)): NumberSelector(
-                NumberSelectorConfig(min=1, max=100000000, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="Ft")),
+            # 2.13.0: pénznem (alap HUF); devizában az összeg két tizedesig, a forint az MNB-árfolyamból
+            # A fordítási kulcs csak kisbetűs lehet (hassfest) – az űrlapon „eur”, tárolva „EUR” (ervenyesit nagybetűsít).
+            vol.Required(elofizetes.CONF_PENZNEM, default=(alap.get(elofizetes.CONF_PENZNEM) or elofizetes.HUF).lower()): SelectSelector(
+                SelectSelectorConfig(options=[p.lower() for p in elofizetes.PENZNEMEK], translation_key="tetel_penznem", mode=SelectSelectorMode.DROPDOWN)),
+            vol.Required(elofizetes.CONF_OSSZEG, **({"description": {"suggested_value": float(alap[elofizetes.CONF_OSSZEG])}}
+                                                    if alap.get(elofizetes.CONF_OSSZEG) not in (None, "") else {})): NumberSelector(
+                NumberSelectorConfig(min=0.01, max=100000000, step=0.01, mode=NumberSelectorMode.BOX)),
             vol.Required(elofizetes.CONF_GYAKORISAG, default=alap.get(elofizetes.CONF_GYAKORISAG, "havi")): SelectSelector(
                 SelectSelectorConfig(options=list(elofizetes.GYAKORISAG), translation_key="tetel_gyakorisag", mode=SelectSelectorMode.LIST)),
             vol.Required(elofizetes.CONF_NAP, default=alap.get(elofizetes.CONF_NAP, 1)): NumberSelector(

@@ -43,6 +43,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     d_arak = DArak(hass)
     await d_arak.betolt()
     hass.data.setdefault(DOMAIN, {})["d_arak"] = d_arak
+    # 2.13.0: MNB-devizaárfolyam a devizás előfizetési tételekhez (közös minden otthonnak; lekérés csak ha kell)
+    from .arfolyam import Arfolyamok  # noqa: PLC0415
+
+    arfolyamok = Arfolyamok(hass)
+    await arfolyamok.betolt()
+    hass.data[DOMAIN]["arfolyam"] = arfolyamok
 
     async def _d_frissit(*_: object) -> None:
         uj = await d_arak.frissit()

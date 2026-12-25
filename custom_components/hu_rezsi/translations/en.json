@@ -375,7 +375,8 @@
         "nap_rossz": "The day must be between 1 and 31.",
         "honap_kell": "For a non-monthly item, choose the month it falls due.",
         "fizetesi_mod_rossz": "Unknown payment method.",
-        "datum_rossz": "Invalid date."
+        "datum_rossz": "Invalid date.",
+        "penznem_rossz": "Unknown currency."
       },
       "step": {
         "user": {
@@ -385,6 +386,7 @@
             "nev": "Name",
             "fiok": "Account",
             "szolgaltato": "Provider",
+            "penznem": "Currency",
             "osszeg": "Amount",
             "gyakorisag": "Frequency",
             "nap": "Due day",
@@ -393,9 +395,10 @@
           },
           "data_description": {
             "nev": "E.g. “Netflix”, “Home insurance”.",
-            "osszeg": "Amount of one payment (yearly premium for yearly insurance).",
+            "osszeg": "Amount of one payment in the chosen currency (yearly premium for yearly insurance); two decimals for foreign currency.",
             "nap": "Day of month; the last day in shorter months.",
-            "honap": "Only for quarterly, half-yearly and yearly items: the month of one payment."
+            "honap": "Only for quarterly, half-yearly and yearly items: the month of one payment.",
+            "penznem": "For a currency other than HUF, the forint amount comes from the official MNB daily rate (on the due date)."
           }
         },
         "reconfigure": {
@@ -405,6 +408,7 @@
             "nev": "Name",
             "fiok": "Account",
             "szolgaltato": "Provider",
+            "penznem": "Currency",
             "osszeg": "Amount",
             "gyakorisag": "Frequency",
             "nap": "Due day",
@@ -413,9 +417,10 @@
           },
           "data_description": {
             "nev": "E.g. “Netflix”, “Home insurance”.",
-            "osszeg": "Amount of one payment (yearly premium for yearly insurance).",
+            "osszeg": "Amount of one payment in the chosen currency (yearly premium for yearly insurance); two decimals for foreign currency.",
             "nap": "Day of month; the last day in shorter months.",
-            "honap": "Only for quarterly, half-yearly and yearly items: the month of one payment."
+            "honap": "Only for quarterly, half-yearly and yearly items: the month of one payment.",
+            "penznem": "For a currency other than HUF, the forint amount comes from the official MNB daily rate (on the due date)."
           }
         }
       }
@@ -712,6 +717,26 @@
         "10": "October",
         "11": "November",
         "12": "December"
+      }
+    },
+    "tetel_penznem": {
+      "options": {
+        "huf": "HUF – forint",
+        "eur": "EUR – euro",
+        "usd": "USD – US dollar",
+        "gbp": "GBP – pound sterling",
+        "chf": "CHF – Swiss franc",
+        "czk": "CZK – Czech koruna",
+        "pln": "PLN – Polish zloty",
+        "ron": "RON – Romanian leu",
+        "sek": "SEK – Swedish krona",
+        "nok": "NOK – Norwegian krone",
+        "dkk": "DKK – Danish krone",
+        "jpy": "JPY – Japanese yen",
+        "cad": "CAD – Canadian dollar",
+        "aud": "AUD – Australian dollar",
+        "cny": "CNY – Chinese yuan",
+        "try": "TRY – Turkish lira"
       }
     }
   },

@@ -405,15 +405,33 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         """A fiók tételei az elofizetes modul bemeneteként: {**adat, nev, sid}."""
         return [{**s.data, "nev": s.title, "sid": sid} for sid, s in self.tetel_bejegyzesek(fiok_sid).items()]
 
+    def _arfolyamok(self) -> Any:
+        """2.13.0: az integráció szintű MNB-árfolyamtár (arfolyam.Arfolyamok), ha betöltődött."""
+        hass = getattr(self, "hass", None)
+        return (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get("arfolyam") if hass else None
+
+    def _arf(self):
+        a = self._arfolyamok()
+        return a.ar if a else None
+
+    async def arfolyam_frissit(self, most: datetime) -> None:
+        """2.13.0: a devizás tételek pénznemeinek árfolyama (MNB), ha kell – a tételes fiókok számolása előtt."""
+        a = self._arfolyamok()
+        tet = [{**s.data} for s in self.tetel_bejegyzesek().values()]
+        pn = {elofizetes.penznem(t) for t in tet if elofizetes.devizas(t)}
+        if a and pn:
+            await a.frissit(pn, elofizetes.legkorabbi([t for t in tet if elofizetes.devizas(t)], most.date()), most)
+
     def _tetel_fiok(self, sid: str, sub: ConfigSubentry, tarolt: dict[str, Any], most: datetime) -> tuple[FiokAllapot, bool]:
         """07b: tételes fiók (előfizetések, biztosítások) – mérő, számlamappa és díjszámítás nélkül. A tételekből
         esedékességenként számla készül (elofizetes.szinkron); a kártyás és a beszedéses tétel az esedékesség napján
         fizetett (fizetes.allapot), az átutalásost kézzel kell fizetettnek jelölni."""
         ma = most.date()
         tet = self.tetel_adatok(sid)
-        valtozott = elofizetes.szinkron(tarolt, tet, ma)
+        arf = self._arf()
+        valtozott = elofizetes.szinkron(tarolt, tet, ma, arf)
         allapotok = self._fizetes_nyers(sid)
-        es = elofizetes.esedekes(tet, tarolt, ma)
+        es = elofizetes.esedekes(tet, tarolt, ma, arf)
         szl = tarolt.get("szamlak") or {}
         eddig = {k: x for k, x in szl.items() if x.get("kelte", "") <= ma.isoformat()}
         ev = [x for x in eddig.values() if x["kelte"] > (ma - timedelta(days=365)).isoformat() and x.get("tipus") != "storno"]
@@ -423,7 +441,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         szolg = sorted({t["szolgaltato"] for t in tet if t.get("szolgaltato")})
         return FiokAllapot(
             egyseg=EGYSEG[sub.data[CONF_KOZMU]], esedekes=es, szamla_stat=stat, utolso_szamla=_utolso_szamla({"szamlak": eddig}),
-            utem={"szolgaltato": ", ".join(szolg) or None}, tetelek=elofizetes.tetel_lista(tet, allapotok, ma),
+            utem={"szolgaltato": ", ".join(szolg) or None}, tetelek=elofizetes.tetel_lista(tet, allapotok, ma, arf, tarolt.get("szamlak") or {}),
         ), valtozott
 
     async def tetel_frissites(self, fiok_sid: str | None = None) -> None:
@@ -431,6 +449,7 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         statisztikáit is lekérdező számolás nélkül (az másodpercekig tart). A többit az update listener kérte
         háttérszámolás hozza."""
         most = helyi_most()
+        await self.arfolyam_frissit(most)
         uj, valtozott = dict(self.data or {}), False
         for sid, sub in self.fiokok().items():
             if beallitas.tetelekbol(sub.data) and fiok_sid in (None, sid):
@@ -1058,6 +1077,10 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         valtozott = False
         self._kredit_maradek: dict[tuple[str, ...], Decimal] = {}  # a folyószámla túlfizetése (közös csoportonként) ebben a körben
         self._beszamitas_varo: list[tuple] = []
+        try:
+            await self.arfolyam_frissit(most)
+        except Exception:  # noqa: BLE001 – az árfolyam hibája ne állítsa meg a számolást
+            _LOGGER.exception("MNB-árfolyam frissítése")
         for sid, sub in self.fiokok().items():
             tarolt = self.tarolo.fiok(sid)
             egyseg = EGYSEG[sub.data[CONF_KOZMU]]
