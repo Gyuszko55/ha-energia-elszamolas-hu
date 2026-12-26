@@ -18,6 +18,7 @@ A panel négy kérdésre felel: **Mennyibe került? → Mennyi lesz? → Hol tar
 | **Telepítési és kezelési kézikönyv** – telepítéstől a hibaelhárításig, mezőnként | aki telepíti és beállítja | [Markdown](docs/KEZIKONYV.md) · [PDF](docs/Rezsikoveto_kezikonyv.pdf) |
 | **Képes útmutató** – a mindennapi használat számozott képekkel (A4, nyomtatható) | aki használja | [PDF](docs/Rezsikoveto_kepes_utmutato.pdf) |
 | Integráció – műszaki leírás, számlák felvitele | haladó | [Markdown](docs/INTEGRACIO.md) |
+| **Kapcsolat a HC Thermostattal, az Energia-ütemezővel és a hőfoktárcsával** – mi megy át közöttük, hol kell beállítani, ábrával | aki többet is használ | [Markdown](docs/KAPCSOLATOK.md) |
 | Tervek – adatmodell, díjszabás-formátum, elszámoló motor, ütemterv | fejlesztő | [`docs/terv/`](docs/terv/) |
 | Változások | mindenki | [CHANGELOG](CHANGELOG.md) |
 
