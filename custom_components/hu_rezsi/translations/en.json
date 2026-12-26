@@ -344,7 +344,8 @@
       },
       "entry_type": "Sub-meter",
       "abort": {
-        "reconfigure_successful": "The sub-meter was changed."
+        "reconfigure_successful": "The sub-meter was changed.",
+        "nincs_mert_fiok": "First add a metered account (e.g. electricity, gas, water) – a subscription account cannot have a sub-bill."
       },
       "step": {
         "user": {

@@ -344,7 +344,8 @@
       },
       "entry_type": "Fogyasztói részszámla",
       "abort": {
-        "reconfigure_successful": "A részszámla módosítva."
+        "reconfigure_successful": "A részszámla módosítva.",
+        "nincs_mert_fiok": "Előbb hozz létre egy mért fiókot (pl. villany, gáz, víz) – előfizetéses fiókhoz nem tartozhat részszámla."
       },
       "step": {
         "user": {

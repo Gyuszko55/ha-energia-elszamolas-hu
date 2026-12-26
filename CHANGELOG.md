@@ -1,5 +1,11 @@
 # Változások
 
+## Rezsikövető 2.13.1 – 2026-12-26
+
+- **Részszámla-űrlap:** a fogyasztói részszámla felvételekor a fióklista már nem kínálja az előfizetéses (tételes)
+  fiókot, mert annak nincs mérése, így almérős részszámlája sem lehet. Ha egy otthonban nincs mért fiók, az űrlap ezt
+  megírja. Egy korábban mégis ilyen fiókhoz kötött részszámla módosításkor megtartja a saját fiókját.
+
 ## Rezsikövető 2.13.0 – 2026-12-26
 
 - **Devizás előfizetés és biztosítás:** a tételnél választható a pénznem (EUR, USD, GBP, CHF, CZK, PLN és további

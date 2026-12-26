@@ -674,7 +674,13 @@ class ReszszamlaFlow(ConfigSubentryFlow):
         return await self._urlap(user_input, self._get_reconfigure_subentry())
 
     async def _urlap(self, user_input: dict[str, Any] | None, regi: Any) -> SubentryFlowResult:
-        fiokok = {sid: s.title for sid, s in self._get_entry().subentries.items() if s.subentry_type == FIOK}
+        # 2.13.1: a tételes (előfizetéses) fióknak nincs mérése, almérős részszámlája sem lehet – nem kínáljuk; egy korábban
+        # mégis hozzá kötött részszámla módosításakor a saját fiókja megmarad a listában, hogy a mentés ne vesszen el.
+        r_fiok = regi.data.get("fiok") if regi is not None else None
+        fiokok = {sid: s.title for sid, s in self._get_entry().subentries.items()
+                  if s.subentry_type == FIOK and (not tetelekbol(s.data) or sid == r_fiok)}
+        if not fiokok:
+            return self.async_abort(reason="nincs_mert_fiok")
         if user_input is not None:
             adat = {"fiok": user_input["fiok"], "forras": user_input["forras"]}
             if regi is not None:

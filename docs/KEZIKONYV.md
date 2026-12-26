@@ -582,7 +582,7 @@ Szigetüzemi – vagy hálózati tartalékos, generátoros – energiarendszer k
 
 Egy fiók mögötti almérő – fűtés, autótöltő, hőszivattyú, bojler – része a számlából. Nem külön fiók: a rezsiösszegbe nem számít külön, a fiók összegének egy része.
 
-- **Felvétel:** Beállítások → Eszközök és szolgáltatások → Rezsikövető → az otthon → **Részszámla hozzáadása**: név, a fiók, és egy folyamatosan növekvő számláló-szenzor a fiók mértékegységében. Gázfióknál m³ (pl. a HC Thermostat 0.115 „Fűtés fogyasztása”), villanynál kWh (Wh, MWh is jó). Más mértékegységnél a részszámla hibát jelez.
+- **Felvétel:** Beállítások → Eszközök és szolgáltatások → Rezsikövető → az otthon → **Részszámla hozzáadása**: név, a fiók, és egy folyamatosan növekvő számláló-szenzor a fiók mértékegységében. Gázfióknál m³ (pl. a HC Thermostat 0.115 „Fűtés fogyasztása”), villanynál kWh (Wh, MWh is jó). Más mértékegységnél a részszámla hibát jelez. Az előfizetéses (tételes) fiókot a lista nem kínálja (2.13.1), mert annak nincs mérése.
 - **Szenzorok:** Fogyasztás, Költség és Részarány a fiók folyó számlázási időszakára. A költség a fiók eddigi átlagárán számol (az időszak eddigi összege alapdíjjal ÷ a mennyiség), így a részszámlák és a maradék együtt kiadják a számlát. Attribútumban a folyó hónap mennyisége és költsége, az átlagár és a következő egység ára (aktuális ár).
 - **Számlálóhibák:** a visszaesés (mérőcsere, nullázás) nem fogyasztás – utána az új állás számít.
 - **Az `osszesites` válaszában** a fiók alatt, `reszszamlak` listában.
