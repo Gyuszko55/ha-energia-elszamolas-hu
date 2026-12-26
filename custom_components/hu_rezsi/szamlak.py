@@ -755,6 +755,21 @@ _DMRV_IDOPONT = re.compile(
 _DMRV_MOD = {"leol": "Leol", "dikt": "Dikt"}
 
 
+def dmrv_levont(t: str) -> list:
+    """Elszámoló: „Az elszámoló számlában elszámolt részszámlák sorszámai és a számlák végösszegei:” alatt
+    „9900112230 számú számla :2 850 Ft” sorok – (sorszám, összeg)."""
+    i = t.find("elszámolt részszámlák sorszám")
+    if i < 0:
+        return []
+    out = []
+    for sor in t[i:].splitlines()[1:]:
+        m = re.match(r"^\s*(\d+)\s+számú számla\s*:\s*(-?\d[\d .]*?)\s*Ft\s*$", sor)
+        if not m:
+            break
+        out.append((m.group(1), Decimal(m.group(2).replace(" ", "").replace(".", ""))))
+    return out
+
+
 def dmrv_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
     """DMRV Zrt. víziközmű-számla (elszámoló vagy részszámla) a PDF layout-szövegéből."""
     t = szoveg
@@ -779,6 +794,7 @@ def dmrv_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
         fajl=fajl,
         szamlaertek=_szam(ertek.group(1)) if (ertek := re.search(r"Bruttó számlaérték összesen\**\s+(-?\d[\d ]*?)\s*$", t, re.M)) else None,
         hatarido=fizetesi_hatarido(t),
+        levont_szamlak=dmrv_levont(t),
     )
     # „A nyilvántartás szerinti folyószámla-egyenlege a számla kibocsátásakor: 7.485 Ft” (ezres pont).
     if folyo := re.search(r"folyószámla-egyenlege a számla kibocsátásakor:\s*(-?\d[\d. ]*?)\s*Ft", t):
@@ -800,8 +816,9 @@ def dmrv_szoveg(szoveg: str, fajl: str = "") -> Szamla | None:
     if menny:
         sz.elszamolt_viz = {
             "ivoviz": Decimal(menny.group(1)), "csatorna": Decimal(menny.group(2)),
-            # Átalány (becsült / átlag) a részszámlán, ha nem diktáltak és nem olvastak le.
-            "atalany": sz.tipus == "resz" and lm == "Becs",
+            # Átalány (becsült / átlag), ha nem diktáltak és nem olvastak le – az elszámoló számlán is: diktálás nélkül
+            # a DMRV becsült állással elszámoló számlát ad ki (#4), az nem mért fogyasztás.
+            "atalany": lm == "Becs",
             "idoszak": [sz.idoszak[0].isoformat(), sz.idoszak[1].isoformat()] if sz.idoszak else None,
         }
     return sz

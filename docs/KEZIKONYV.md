@@ -438,8 +438,8 @@ A **kézi leolvasás mindig erősebb** a szenzornál: a Rezsikövető a szenzor 
 #### 6.5.4 DMRV Zrt. (Pest és Nógrád megye)
 
 - **Díjak** (nettó, +27% ÁFA, 2026): ivóvíz 216,90 Ft/m³, szennyvíz 261,00 Ft/m³ + áthárított vízterhelési díj 8,10 Ft/m³ (a díjszabásban együtt: csatorna 269,10 Ft/m³), alapdíj 252 + 297 = 549 Ft/hó.
-- **Számla:** havi részszámla diktálással (a számlán „részszámla, diktálásos”), a mérőt évente olvassák le. Diktálni a számlán közölt „Következő diktálás várható időpontja” szerint lehet (a díjszabásban a hónap 5–15-e). A végösszeget a DMRV 5 Ft-ra kerekíti, ezért a számolt díj legfeljebb 2 Ft-tal eltérhet.
-- **Számlák:** a PDF-et magától olvassa (sorszám, kelte, fizetendő, időszak, elszámoló/rész, mérőállások, elszámolt ivóvíz és szennyvíz, határidő, következő leolvasás és diktálás, folyószámla-egyenleg); e-mailből a dmrvzrt.hu feladótól jövő számlákat felismeri, és a fiók-varázsló a DMRV díjszabását ajánlja.
+- **Számla:** havi részszámla diktálással (a számlán „részszámla, diktálásos”), a mérőt évente olvassák le. Diktálni a számlán közölt „Következő diktálás várható időpontja” szerint lehet (a díjszabásban a hónap 5–15-e). A végösszeget a DMRV 5 Ft-ra kerekíti, ezért a számolt díj legfeljebb 2 Ft-tal eltérhet. Ha nem diktálsz, a DMRV becsült állással állít ki elszámoló számlát („Leolvasás módja: Becs – Becsült”). Ennek mennyiségét a Rezsikövető átalányként (becsültként) jelöli, nem mért fogyasztásként, és a számla–mérés összevetésből kihagyja (2.13.2).
+- **Számlák:** a PDF-et magától olvassa (sorszám, kelte, fizetendő, időszak, elszámoló/rész, mérőállások, elszámolt ivóvíz és szennyvíz, határidő, következő leolvasás és diktálás, folyószámla-egyenleg, az elszámolóban levont részszámlák); e-mailből a dmrvzrt.hu feladótól jövő számlákat felismeri, és a fiók-varázsló a DMRV díjszabását ajánlja.
 - A díjszabás egy felhasználói számlából készült (2026. március), több számlával még nincs összevetve; 2026 előtti díjak nincsenek benne.
 
 ### 6.6 Távhő (fűtés és melegvíz)

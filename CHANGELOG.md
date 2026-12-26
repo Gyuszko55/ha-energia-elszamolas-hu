@@ -1,5 +1,14 @@
 # Változások
 
+## Rezsikövető 2.13.2 – 2026-12-26
+
+- **DMRV becsült elszámoló számla:** ha nem diktálsz, a DMRV nem részszámlát, hanem becsült állással elszámoló
+  számlát küld („Leolvasás módja: Becs – Becsült”). A mennyiség eddig mért fogyasztásnak látszott, és a számla–mérés
+  összevetés is beszámolta; most átalányként (becsültként) jelölve jelenik meg, és az összevetés kihagyja. A becsült
+  mérőállást továbbra sem veszi át valódi állásnak.
+- **DMRV levont részszámlák:** az elszámoló számlán felsorolt részszámlák („… számú számla : X Ft”) beolvasódnak, így
+  a számla teljes díja akkor is pontos, ha a részszámla nincs a Rezsikövetőben.
+
 ## Rezsikövető 2.13.1 – 2026-12-26
 
 - **Részszámla-űrlap:** a fogyasztói részszámla felvételekor a fióklista már nem kínálja az előfizetéses (tételes)
