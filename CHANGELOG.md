@@ -1,5 +1,16 @@
 # Változások
 
+## Rezsikövető 2.15.0 – 2026-12-30
+
+- **Hónapválasztás az összesítésben:** a `hu_rezsi.osszesites` szolgáltatás új, nem kötelező `honap` mezőt kapott
+  (ÉÉÉÉ-HH). Megadva a fiókok havi számlái (`targyho`) erre a hónapra szólnak: múlt hónapnál az akkor kifizetett
+  számlák, a következő hónapnál a már kiállított (pl. előre elkészült tételdíj) és a várható, még nem érkezett számlák.
+  Legfeljebb a következő hónap kérhető. A háztartásonként új `honapok` mező (`tol`, `ig`) megmondja, melyik hónaptól
+  melyikig van mit mutatni. Ezt használja a Ház és rezsi kártya hónaplapozása.
+- **A havi számlák pénztárkönyv szerint az összesítésben is:** a fiókok `targyho` része eddig a kiállítás hónapja
+  szerint gyűjtötte a számlákat; mostantól – mint a 2.14.0 óta a panel és a szenzorok – a kifizetés hónapja szerint
+  (a kifizetetlen a mostani hónapé). Így a kártya havi összege egyezik a „Rezsi ebben a hónapban” szenzorral.
+
 ## Rezsikövető 2.14.1 – 2026-12-30
 
 - **Biztosítói díjértesítő – a már meglévő levelek:** a tételekkel bíró „Előfizetések és biztosítások” fiók a

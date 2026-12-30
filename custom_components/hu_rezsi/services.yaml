@@ -134,6 +134,10 @@ osszesites:
     otthon:
       selector:
         text:
+    honap:
+      example: "2026-11"
+      selector:
+        text:
 csv_export:
   fields:
     device_id: *fiok

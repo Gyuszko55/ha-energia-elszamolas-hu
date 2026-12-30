@@ -1,6 +1,6 @@
 # Rezsikövető – telepítési és kezelési kézikönyv
 
-**Változat:** 2.14.1
+**Változat:** 2.15.0
 **Készítők:** Gyuszko55, Krissz55555
 
 > [!IMPORTANT]
@@ -1344,7 +1344,7 @@ Fejlesztői eszközök → **Műveletek**, vagy automatizálásból. Mindegyik a
 | `hu_rezsi.feluliras` | díj vagy szabály felülírása dátumtól |
 | `hu_rezsi.naplo` | lezárt időszakok, mérők, leolvasások (válaszként) |
 | `hu_rezsi.legolcsobb_ablak` | villanyfióknál a legolcsóbb időablak adott hosszra és határidőig, összefüggően vagy darabolva; `kwh` megadásakor költség és megtakarítás forintban (válaszként) |
-| `hu_rezsi.osszesites` | háztartásonként és fiókonként az eddigi és várható költség, egységárak, hátralévő keret, következő számla, fizetendő és lejárt összeg, 2.10.3-tól a tárgyhónap számlája (`targyho`: az e havi számlák fizetve-e, ill. az e hónapban esedékes, még nem érkezett összeg), 2.11.1-től az előfizetéses fióknál a tételek (`tetelek`: név, összeg, gyakoriság, esedékesség, fizetve-e) és a havi, ill. éves díj (`havi_dij_ft`, `eves_dij_ft`) (válaszként; az `otthon` mezővel egy háztartásra szűkíthető) – irányítópulthoz, scripthez, más integrációhoz. A 2.10.0-tól a háztartás `eddig_ft` / `varhato_ft` / `esedekes_ft` mezője csak a rezsi, az egyéb kiadás `egyeb_eddig_ft` / `egyeb_varhato_ft` / `egyeb_esedekes_ft` (`null`, ha nincs ilyen fiók); a fizetendő és a lejárt minden fiókra szól; a fiókoknál `kategoria` (`rezsi` / `egyeb`) |
+| `hu_rezsi.osszesites` | háztartásonként és fiókonként az eddigi és várható költség, egységárak, hátralévő keret, következő számla, fizetendő és lejárt összeg, 2.10.3-tól a tárgyhónap számlája (`targyho`: az e havi számlák fizetve-e, ill. az e hónapban esedékes, még nem érkezett összeg), 2.11.1-től az előfizetéses fióknál a tételek (`tetelek`: név, összeg, gyakoriság, esedékesség, fizetve-e) és a havi, ill. éves díj (`havi_dij_ft`, `eves_dij_ft`) (válaszként; az `otthon` mezővel egy háztartásra szűkíthető; 2.15.0-tól a `honap` mezővel (ÉÉÉÉ-HH) a `targyho` egy múlt hónapra vagy a következőre szól, pénztárkönyv szerint, és háztartásonként `honapok`: `{tol, ig}` a lapozható hónapok) – irányítópulthoz, scripthez, más integrációhoz. A 2.10.0-tól a háztartás `eddig_ft` / `varhato_ft` / `esedekes_ft` mezője csak a rezsi, az egyéb kiadás `egyeb_eddig_ft` / `egyeb_varhato_ft` / `egyeb_esedekes_ft` (`null`, ha nincs ilyen fiók); a fizetendő és a lejárt minden fiókra szól; a fiókoknál `kategoria` (`rezsi` / `egyeb`) |
 | `hu_rezsi.csv_export` | CSV a `/config/hu_rezsi/` mappába |
 | `hu_rezsi.v1_import` | átvétel a v1 YAML-csomagból |
 

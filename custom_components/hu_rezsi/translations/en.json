@@ -1214,6 +1214,10 @@
         "otthon": {
           "name": "Home",
           "description": "Household name; leave empty for all households."
+        },
+        "honap": {
+          "name": "Month",
+          "description": "YYYY-MM (e.g. 2026-11): the accounts' monthly bills for this month, by payment date – a past month or at most the next one. Empty: the current month."
         }
       }
     },

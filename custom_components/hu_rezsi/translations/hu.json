@@ -1214,6 +1214,10 @@
         "otthon": {
           "name": "Otthon",
           "description": "A háztartás neve; üresen az összes háztartás."
+        },
+        "honap": {
+          "name": "Hónap",
+          "description": "ÉÉÉÉ-HH (pl. 2026-11): a fiókok havi számlái erre a hónapra, pénztárkönyv szerint – múlt hónap, vagy legfeljebb a következő. Üresen a mostani hónap."
         }
       }
     },

@@ -577,7 +577,7 @@ async def osszesites_szolg(hass: HomeAssistant, call: ServiceCall) -> ServiceRes
     """2.5.0: háztartásonként és fiókonként a költség, egységár, keret, következő számla és fizetendő (csak olvas)."""
     from .osszesites import osszesites
 
-    return osszesites(hass, call.data.get("otthon"))
+    return osszesites(hass, call.data.get("otthon"), honap=call.data.get("honap"))
 
 
 async def csv_export(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
@@ -845,7 +845,7 @@ def regisztral(hass: HomeAssistant) -> None:
         }),
         supports_response=SupportsResponse.ONLY,
     )
-    reg(DOMAIN, "osszesites", kezelo(osszesites_szolg), vol.Schema({vol.Optional("otthon"): cv.string}),
+    reg(DOMAIN, "osszesites", kezelo(osszesites_szolg), vol.Schema({vol.Optional("otthon"): cv.string, vol.Optional("honap"): cv.string}),
         supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, "csv_export", kezelo(csv_export), vol.Schema({DEV: cv.string}), supports_response=SupportsResponse.OPTIONAL)
     reg(
