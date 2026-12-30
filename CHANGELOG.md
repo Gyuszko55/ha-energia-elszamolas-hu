@@ -1,5 +1,27 @@
 # Változások
 
+## Rezsikövető 2.14.0 – 2026-12-30
+
+- **Havi összeg pénztárkönyv szerint:** egy számla abba a hónapba tartozik, amikor kifizetted – nem a kiállítás és
+  nem a határidő hónapjába. A 30-án kifizetett, 2-i határidejű számla az adott hónap kiadása; a határidő csak azt
+  mutatja, nem késik-e a fizetés.
+  - Az összesítő fő száma „Ebben a hónapban fizetendő” lett: az e hónapban kifizetett + a még kifizetetlen + a még
+    nem érkezett (becsült) számlák. Alatta a bontás (kifizetve / kifizetetlen / még nem érkezett), és fiókonként, melyik
+    számlát mikor fizetted, mi kifizetetlen.
+  - A **Számlák kimutatása** a kifizetés hónapja szerint csoportosít; a kifizetetlen számla a mostani hónapban áll, a
+    régi, fizetési adat nélküli a határidő hónapjában. A CSV és a nyomtatás ugyanígy.
+  - A háztartás szenzora „Rezsi ebben a hónapban” / „Egyéb kiadások ebben a hónapban” néven, ugyanígy számol (az
+    entitásazonosító nem változott).
+- **Biztosítói díjértesítő e-mailből:** a PDF nélküli, a levél szövegében küldött biztosítási díjat (kötvényszám,
+  számla sorszáma, fizetési határidő, fizetendő összeg) a Rezsikövető kiolvassa, és az „Előfizetések és
+  biztosítások” fiók megfelelő tételének esedékességére viszi – összeggel, határidővel, a valódi sorszámmal. Nem külön
+  számla, így nem számolódik kétszer. A tételt a kötvényszám vagy a biztosító neve választja ki; ha nem egyértelmű,
+  külön számlaként rögzíti. Ehhez nem kell külön bekötés: a háztartás postafiókjaiban a biztosítók leveleit is nézi.
+
+- **Melléklet nélküli számlaértesítő – bankszámlaszám:** ha a levélben az átutalási adatoknál „Számlaszám:” címkével
+  a kedvezményezett bankszámlája áll (pl. biztosítói értesítő), az olvasó eddig ennek első tagját vette a számla
+  sorszámának. Most a „Számla sorszáma” az elsődleges, és bankszámlaszám nem lehet sorszám.
+
 ## Rezsikövető 2.13.2 – 2026-12-26
 
 - **DMRV becsült elszámoló számla:** ha nem diktálsz, a DMRV nem részszámlát, hanem becsült állással elszámoló

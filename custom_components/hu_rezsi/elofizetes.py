@@ -25,9 +25,10 @@ Tiszta Python, Home Assistant-import nélkül (a tesztek a csomag mappájából 
 
 from __future__ import annotations
 
+import re
 import uuid
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
@@ -54,6 +55,9 @@ CONF_FIZETESI_MOD = "fizetesi_mod"
 CONF_TOL = "tol"
 CONF_PENZNEM = "penznem"
 TERHELT = "tetel_terhelt"  # tarolt-kulcs: sorszám → a valódi terhelt forint (devizás tételnél kézzel)
+# 2.14.0: tarolt-kulcs: az előállított számla sorszáma → a biztosítói díjértesítő (e-mail) adatai
+# {sorszam (a valódi számla sorszáma), osszeg, hatarido, kelte} – az értesítő összege és határideje az irányadó
+ERTESITO = "tetel_ertesito"
 
 
 def _d(x: Any) -> date | None:
@@ -210,9 +214,18 @@ def sorszam(kulcs: str, esedekesseg: date) -> str:
     return f"T-{kulcs}-{esedekesseg:%Y-%m}"
 
 
-def szamla(t: dict[str, Any], esedekesseg: date, arf: Arf | None = None, terhelt: int | None = None) -> dict[str, Any] | None:
+def szamla(t: dict[str, Any], esedekesseg: date, arf: Arf | None = None, terhelt: int | None = None,
+           ertesito: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Az előállított számla a tárolt számlák formájában (szamla_import.szamla_meta + fizetési adatok). Devizás tételnél
-    az árfolyammal (vagy a kézzel megadott terhelt forinttal); árfolyam és terhelt összeg híján None (nem készül)."""
+    az árfolyammal (vagy a kézzel megadott terhelt forinttal); árfolyam és terhelt összeg híján None (nem készül).
+    ertesito (2.14.0): a biztosítói díjértesítő adatai – az összege és a határideje felülírja a tételét."""
+    if ertesito:
+        return ertesito_alkalmaz({
+            "kelte": esedekesseg.isoformat(), "osszeg": str(int(t[CONF_OSSZEG])) if not devizas(t) else "0", "tipus": "egyeb",
+            "forras": FORRAS, "fajl": "", "idoszak": None, "utolso_valodi_allas": None, "hatarido": esedekesseg.isoformat(),
+            "fizetesi_mod": FIZETESI_MOD[t[CONF_FIZETESI_MOD]], "auto_fizetes": t[CONF_FIZETESI_MOD] in AUTO_MODOK,
+            "tetel": t[CONF_KULCS], "nev": t.get("nev") or "", "szolgaltato": t.get(CONF_SZOLGALTATO) or "",
+        }, ertesito)
     dev: dict[str, Any] = {}
     if devizas(t):
         a = arf(penznem(t), esedekesseg) if arf else None
@@ -233,6 +246,77 @@ def szamla(t: dict[str, Any], esedekesseg: date, arf: Arf | None = None, terhelt
     }
 
 
+def ertesito_alkalmaz(x: dict[str, Any], e: dict[str, Any]) -> dict[str, Any]:
+    """2.14.0: a díjértesítő adatai az előállított számlán: a valódi összeg (forintban), a határidő és a valódi számla
+    sorszáma (ertesito_sorszam). A kelte (az esedékesség) marad: a sorszám és a hónap-besorolás nem változik."""
+    uj = {k: v for k, v in x.items() if k not in ("deviza", "penznem", "arfolyam", "arfolyam_datum", "terhelt")}
+    uj["osszeg"] = str(int(e["osszeg"]))
+    if e.get("hatarido"):
+        uj["hatarido"] = str(e["hatarido"])[:10]
+    if e.get("sorszam"):
+        uj["ertesito_sorszam"] = str(e["sorszam"])
+    return uj
+
+
+def _szavak(x: str) -> set[str]:
+    return {w for w in re.findall(r"[0-9a-záéíóöőúüű]{3,}", (x or "").lower()) if w not in _ALTALANOS}
+
+
+_ALTALANOS = frozenset({"biztosító", "biztosito", "zrt", "nyrt", "egyesület", "biztosítás", "biztositas", "kft"})
+
+
+def ertesito_tetel(tetelek: list[dict[str, Any]], adat: dict[str, Any]) -> tuple[dict[str, Any], date] | None:
+    """2.14.0: a biztosítói díjértesítő (e-mail) tétele és az az esedékessége, amelyikről szól. A tétel: a nevében vagy
+    a szolgáltatójában szerepel a kötvényszám, ennek híján a biztosító neve (pl. „Generali”); több ilyen tételnél az
+    összeg, majd a határidőhöz legközelebbi esedékesség dönt. Az esedékesség a határidőhöz legközelebbi (±62 napon
+    belül). Nem egyértelmű vagy nincs ilyen tétel: None (ilyenkor nem találgatunk)."""
+    hatarido = _d(adat.get("hatarido"))
+    if hatarido is None:
+        return None
+    kotveny = re.sub(r"\D", "", str(adat.get("kotveny") or ""))
+    nev = _szavak(str(adat.get("biztosito") or ""))
+
+    def szoveg(t: dict[str, Any]) -> str:
+        return f"{t.get('nev') or ''} {t.get(CONF_SZOLGALTATO) or ''}"
+
+    jeloltek = [t for t in tetelek if kotveny and len(kotveny) >= 5 and kotveny in re.sub(r"\D", "", szoveg(t))]
+    if not jeloltek and nev:
+        jeloltek = [t for t in tetelek if nev & _szavak(szoveg(t))]
+    if not jeloltek:
+        return None
+
+    def legkozelebbi(t: dict[str, Any]) -> date | None:
+        tol = _d(t.get(CONF_TOL))
+        e = [x for x in esedekessegek(t, hatarido - timedelta(days=62), hatarido + timedelta(days=62)) if not tol or x >= tol.replace(day=1)]
+        return min(e, key=lambda x: (abs((x - hatarido).days), x)) if e else None
+
+    parok = [(t, e) for t in jeloltek if (e := legkozelebbi(t)) is not None]
+    if len(parok) > 1:
+        osszeg = adat.get("osszeg")
+        egyezo = [(t, e) for t, e in parok if not devizas(t) and osszeg is not None and int(t[CONF_OSSZEG]) == int(osszeg)]
+        parok = egyezo or parok
+    if len(parok) > 1:
+        tav = sorted(parok, key=lambda p: abs((p[1] - hatarido).days))
+        if abs((tav[0][1] - hatarido).days) == abs((tav[1][1] - hatarido).days):
+            return None
+        parok = tav[:1]
+    return parok[0] if parok else None
+
+
+def ertesito_rogzites(tarolt: dict[str, Any], tetelek: list[dict[str, Any]], adat: dict[str, Any]) -> str | None:
+    """2.14.0: a díjértesítő rögzítése a tétel esedékességéhez (tarolt[ERTESITO]); a szinkron az előállított számlára
+    viszi. Vissza: az előállított számla sorszáma, vagy None (nincs egyértelmű tétel)."""
+    talalt = ertesito_tetel(tetelek, adat)
+    if talalt is None:
+        return None
+    t, e = talalt
+    s = sorszam(t[CONF_KULCS], e)
+    tarolt.setdefault(ERTESITO, {})[s] = {"sorszam": str(adat.get("sorszam") or ""), "osszeg": int(adat["osszeg"]),
+                                          "hatarido": str(adat.get("hatarido") or "")[:10] or None,
+                                          "kelte": str(adat.get("kelte") or "")[:10] or None}
+    return s
+
+
 def legkorabbi(tetelek: list[dict[str, Any]], ma: date) -> date:
     """A legkorábbi nap, amelyre előállított számla készülhet (az árfolyam-lekérés kezdete)."""
     also = _honap_mulva(ma.replace(day=1), -VISSZA_HONAP)
@@ -240,17 +324,17 @@ def legkorabbi(tetelek: list[dict[str, Any]], ma: date) -> date:
 
 
 def _kivant(tetelek: list[dict[str, Any]], ma: date, arf: Arf | None = None,
-            terhelt: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+            terhelt: dict[str, Any] | None = None, ertesito: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """A tételek szerint ma létező előállított számlák: a tol (legfeljebb VISSZA_HONAP hónapra vissza)-tól a folyó
     hónap végéig."""
     ki: dict[str, dict[str, Any]] = {}
     also = _honap_mulva(ma.replace(day=1), -VISSZA_HONAP)
-    terhelt = terhelt or {}
+    terhelt, ertesito = terhelt or {}, ertesito or {}
     for t in tetelek:
         tol = _d(t.get(CONF_TOL)) or ma.replace(day=1)
         for e in esedekessegek(t, max(tol, also), _ho_vege(ma)):
             s = sorszam(t[CONF_KULCS], e)
-            if (x := szamla(t, e, arf, terhelt.get(s))) is not None:
+            if (x := szamla(t, e, arf, terhelt.get(s), ertesito.get(s))) is not None:
                 ki[s] = x
     return ki
 
@@ -275,7 +359,8 @@ def szinkron(tarolt: dict[str, Any], tetelek: list[dict[str, Any]], ma: date, ar
     szamlak = tarolt.setdefault("szamlak", {})
     fizetesek = tarolt.get("fizetesek") or {}
     terhelt = tarolt.get(TERHELT) or {}
-    kivant = _kivant(tetelek, ma, arf, terhelt)
+    ertesito = tarolt.get(ERTESITO) or {}
+    kivant = _kivant(tetelek, ma, arf, terhelt, ertesito)
     valt = False
 
     def fagyott(s: str, x: dict[str, Any]) -> bool:
@@ -285,6 +370,12 @@ def szinkron(tarolt: dict[str, Any], tetelek: list[dict[str, Any]], ma: date, ar
         if x.get("forras") != FORRAS:
             continue
         if fagyott(s, x):
+            # 2.14.0: a befagyott számlára utólag érkezett díjértesítő is rákerül (összeg, határidő, sorszám)
+            if s in ertesito:
+                if (uj := ertesito_alkalmaz(x, ertesito[s])) != x:
+                    szamlak[s] = uj
+                    valt = True
+                continue
             # 2.13.0: a befagyott devizás díj forintja még igazodik (esedékesség napi árfolyam / kézi terhelt összeg)
             if x.get("penznem") and (uj := _deviza_igazit(x, _d(x.get("kelte")) or ma, arf, terhelt.get(s))) is not None:
                 szamlak[s] = uj

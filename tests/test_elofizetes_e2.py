@@ -20,6 +20,20 @@ MA = datetime(2026, 12, 10, 12, 0)
 FORDITAS = Path(fioktipusok.__file__).parent / "translations"
 
 
+@pytest.fixture(autouse=True)
+def _rogzitett_ma(monkeypatch):
+    """A fizetési állapot (koordinátor _fizetes_nyers) a valódi mai napot nézi: a tesztben MA napja legyen a „ma”,
+    különben a dec. 28-i átutalásos tétel dec. 28. után lejártnak látszik."""
+    from custom_components.hu_rezsi import koordinator
+
+    class _Nap(date):
+        @classmethod
+        def today(cls):
+            return MA.date()
+
+    monkeypatch.setattr(koordinator, "date", _Nap)
+
+
 def _sub(tipus, cim, data):
     return SimpleNamespace(subentry_type=tipus, title=cim, data=data)
 

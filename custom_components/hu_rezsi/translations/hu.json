@@ -493,7 +493,7 @@
         "name": "Fizetendő"
       },
       "osszesen_esedekes": {
-        "name": "Rezsi esedékes ebben a hónapban"
+        "name": "Rezsi ebben a hónapban"
       },
       "szolgaltato": {
         "name": "Szolgáltató"
@@ -541,7 +541,7 @@
         "name": "Egyéb kiadások várható"
       },
       "egyeb_esedekes": {
-        "name": "Egyéb kiadások esedékes ebben a hónapban"
+        "name": "Egyéb kiadások ebben a hónapban"
       },
       "tetel_havi": {
         "name": "Havi díj (tételek átlaga)"

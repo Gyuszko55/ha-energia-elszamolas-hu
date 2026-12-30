@@ -26,18 +26,54 @@ def honapok(a: Any) -> int:
     return max(1, (a.ig.year - a.tol.year) * 12 + a.ig.month - a.tol.month)
 
 
+def nem_szamlazott(a: Any) -> int:
+    """Esedékes, de még nem számlázott összeg: e havi várható számla + úton lévő számlák (a panel „még nem érkezett” sora)."""
+    if not a:
+        return 0
+    return int((a.esedekes or {}).get("e_havi_varhato") or 0) + sum(int(x.get("osszeg") or 0) for x in (a.uton_szamlak or []))
+
+
+def penztar_fiok(koord: Any, sid: str, a: Any, ma: date, gyorsitotar: bool = False) -> dict[str, Any]:
+    """2.14.0: a fiók mostani hónapja pénztárkönyv szerint (penztar.honap): az e hónapban kifizetett, a még
+    kifizetetlen és a még nem érkezett számlák. gyorsitotar: számolásonként (koord.data) egyszer – a szenzoroknak (a
+    panel mindig frissen kéri: a kézi „Fizetve” jelölés a háttérszámolás előtt is látszódjon)."""
+    from . import penztar, szamlak as szamlak_mod  # körkörös import nélkül
+
+    data = getattr(koord, "data", None)
+    tar = getattr(koord, "_penztar_tar", None) if gyorsitotar else None
+    if tar is None or tar[0] is not data or tar[1] != ma:
+        tar = (data, ma, {})  # a számolás eredményének objektuma (nem az id-je: az újra kiosztható)
+        if gyorsitotar:
+            try:
+                koord._penztar_tar = tar
+            except AttributeError:
+                pass
+    if sid in tar[2]:
+        return tar[2][sid]
+    tarolo = getattr(koord, "tarolo", None)
+    szl = koord.javitott_szamlak(sid) if hasattr(koord, "javitott_szamlak") else ((tarolo.fiok(sid).get("szamlak") or {}) if tarolo else {})
+    try:
+        allapotok = koord.fizetes_allapotok(sid) if hasattr(koord, "fizetes_allapotok") else {}
+    except Exception:  # noqa: BLE001 – a fizetési állapot hibája ne vigye el az összesítést
+        allapotok = {}
+    ki = penztar.honap(szl, allapotok, ma, szamlak_mod.ervenytelenek(szl), nem_szamlazott(a))
+    tar[2][sid] = ki
+    return ki
+
+
 def haztartas_reszek(koord: Any, fajta: str, kategoria: str | None = "rezsi") -> dict[str, int]:
     """A háztartás fiókjainak havi része (eddig | varhato | esedekes), fióknév szerint – a háztartás-szenzorok forrása.
-    2.10.0: csak az adott kategória (rezsi | egyeb) fiókjai; None: mind."""
+    2.10.0: csak az adott kategória (rezsi | egyeb) fiókjai; None: mind. 2.14.0: az „esedekes” pénztárkönyv szerint
+    (penztar_fiok): az e hónapban kifizetett + a kifizetetlen + a még nem érkezett számlák."""
     out: dict[str, int] = {}
     for sid, a in (koord.data or {}).items():
         sub = koord.fiokok().get(sid)
         if kategoria is not None and (fiok_kategoria(sub.data) if sub else "rezsi") != kategoria:
             continue
         if fajta == "esedekes":
-            uton = sum(x["osszeg"] for x in (a.uton_szamlak or []))
-            if a.esedekes or uton:
-                out[sub.title if sub else sid] = (a.esedekes or {}).get("e_havi_osszesen", 0) + uton
+            p = penztar_fiok(koord, sid, a, date.today(), gyorsitotar=True)
+            if p["osszesen"] or p["kifizetett"] or p["nyitott"]:
+                out[sub.title if sub else sid] = p["osszesen"]
             continue
         if sub and tetelekbol(sub.data):  # 07b: tételes fiók – nincs nyitott időszak, az e havi esedékes tételek
             out[sub.title] = (a.esedekes or {}).get("e_havi_osszesen", 0)

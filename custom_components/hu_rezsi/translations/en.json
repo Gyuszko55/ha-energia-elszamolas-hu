@@ -493,7 +493,7 @@
         "name": "Amount due"
       },
       "osszesen_esedekes": {
-        "name": "Utilities due this month"
+        "name": "Utilities this month"
       },
       "szolgaltato": {
         "name": "Provider"
@@ -541,7 +541,7 @@
         "name": "Other expenses expected"
       },
       "egyeb_esedekes": {
-        "name": "Other expenses due this month"
+        "name": "Other expenses this month"
       },
       "tetel_havi": {
         "name": "Monthly fee (item average)"

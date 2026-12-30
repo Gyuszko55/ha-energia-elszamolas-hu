@@ -515,7 +515,9 @@ def ertesito_szamla(szoveg: str, datum: str | None = None) -> dict[str, Any] | N
     """Melléklet nélküli számlaértesítő: sorszám, összeg, kelte (kötelező), elszámolási időszak és határidő (ha van).
     Két minta: a Telekomé („Számla sorszáma”, „Számlázott összeg”, „Számla kelte”) és a Fővárosi Vízműveké
     (2.4.12: „Számlaszám”, „Összeg”, „Fizetési határidő” – kelte nincs benne, ezért a levél napja, `datum`).
-    Nem ilyen levél: None."""
+    Nem ilyen levél: None. 2.14.0: a biztosítói díjértesítő (kötvényszámmal) külön: biztositas_ertesito."""
+    if (b := biztositas_ertesito(szoveg, datum)) is not None:
+        return b
     t = re.sub(r"\s+", " ", szoveg or "")
 
     def mezo(cimke: str, minta: str) -> str | None:
@@ -529,7 +531,9 @@ def ertesito_szamla(szoveg: str, datum: str | None = None) -> dict[str, Any] | N
     if not (sorszam and osszeg):
         # 2.4.12 – Fővárosi Vízművek: „Számlaszám : …, Fizetési határidő : …, Összeg : … Ft” (a határidő kötelező:
         # egy befizetés-visszaigazolásban is lehet számlaszám és összeg, határidő nem)
-        fv_sorszam = mezo("Számlaszám", r"(\d{8,})")
+        # 2.13.3: ha a levélben van „Számla sorszáma”, az a sorszám; a „Számlaszám” csak akkor, ha nem bankszámlaszám
+        # (egy biztosítói értesítőben a „Számlaszám: 11111111-22222222-…” a kedvezményezett bankszámlája)
+        fv_sorszam = sorszam or mezo("Számlaszám", r"(\d{8,})(?!\d)(?!\s*-\s*\d)")
         fv_osszeg = mezo("Összeg", r"(-?\d[\d  .]*) ?Ft")
         if fv_sorszam and fv_osszeg and hatarido:
             sorszam, osszeg, kelte = fv_sorszam, fv_osszeg, kelte or _iso_nap(datum)
@@ -543,6 +547,55 @@ def ertesito_szamla(szoveg: str, datum: str | None = None) -> dict[str, Any] | N
         "idoszak_tol": _nap(idoszak.group(1)) if idoszak else None,
         "idoszak_ig": _nap(idoszak.group(2)) if idoszak else None,
         "hatarido": hatarido,
+    }
+
+
+# 2.14.0: biztosítói díjértesítő – a biztosítók levelezési domainjei (ezektől jövő, melléklet nélküli levél) és a minta
+BIZTOSITO_FELADOK: tuple[str, ...] = (
+    "generali.com", "generali.hu", "allianz.hu", "groupama.hu", "uniqa.hu", "union.hu", "kh.hu", "signal.hu",
+    "grawe.hu", "alfa.hu", "cig.eu", "cigpannonia.hu", "genertel.hu", "wabard.hu", "postabiztosito.hu", "mbhbiztosito.hu",
+    "aegon.hu", "kobe.hu", "colonnade.hu", "magyarposta.hu",
+)
+BIZTOSITAS_OSSZEG = r"(?:Fizetendő (?:összeg|díj)|Esedékes (?:díj|összeg)|Díj(?:részlet)? összege|Biztosítási díj|Számla összege|Összeg)"
+BIZTOSITAS_NAP = r"(?:Fizetési határidő|Esedékesség(?: napja| dátuma)?|Díjesedékesség|Esedékes)"
+
+
+def biztositas_ertesito(szoveg: str, datum: str | None = None) -> dict[str, Any] | None:
+    """2.14.0 – biztosítói díjértesítő PDF nélkül, a levél szövegében („A … kötvényszámú … szerződéséhez … új
+    elektronikus számlája érkezett. Számla sorszáma: …, Fizetési határidő: 2027.01.01, Fizetendő összeg: 18 400 Ft”).
+    Kell: kötvény(szám), összeg és határidő. A sorszám a „Számla sorszáma”, ennek híján „<kötvényszám>/<határidő>”; a
+    kelte a levél napja. A bankszámlaszámot (kedvezményezett számlaszáma) nem olvassa ki. A tétel (Előfizetések és
+    biztosítások) kiválasztásához: kötvényszám és a biztosító neve. Nem ilyen: None."""
+    t = re.sub(r"\s+", " ", szoveg or "")
+    if not re.search(r"kötvény", t, re.I):
+        return None
+    m_o = re.search(BIZTOSITAS_OSSZEG + r"\s*:?\s*(-?\d{1,3}(?:[  .]\d{3})+(?:,\d{1,2})?|-?\d+(?:,\d{1,2})?)\s*(?:Ft|HUF|forint)", t, re.I)
+    m_n = re.search(BIZTOSITAS_NAP + r"\s*:?\s*(\d{4})[.\-/] ?(\d{2})[.\-/] ?(\d{2})", t, re.I)
+    if not (m_o and m_n):
+        return None
+    try:
+        hatarido = date(int(m_n.group(1)), int(m_n.group(2)), int(m_n.group(3))).isoformat()
+        osszeg = _ft(m_o.group(1))
+    except ValueError:
+        return None
+    if osszeg <= 0:
+        return None
+    m_k = (re.search(r"\b(\d[\d\-/]{4,}\d)\s+kötvényszámú", t, re.I)
+           or re.search(r"Kötvényszám(?:a)?\s*:?\s*([A-Z0-9][A-Z0-9\-/]{4,})", t, re.I))
+    kotveny = m_k.group(1) if m_k else ""
+    m_s = re.search(r"Számla sorszáma\s*:?\s*([A-Z0-9][A-Z0-9\-/]{5,})", t, re.I)
+    m_b = re.search(r"\b([A-ZÁÉÍÓÖŐÚÜŰ][A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű&\-]+)\s+Biztosító\b", t)
+    return {
+        "sorszam": m_s.group(1) if m_s else (f"{kotveny}/{hatarido}" if kotveny else f"biztositas/{hatarido}"),
+        "osszeg": osszeg,
+        "kelte": _iso_nap(datum) or hatarido,
+        "idoszak_tol": None,
+        "idoszak_ig": None,
+        "hatarido": hatarido,
+        "kozmu": "elofizetes",
+        "kotveny": kotveny or None,
+        "biztosito": m_b.group(1) if m_b else None,
+        "megjegyzes": "Biztosítói díjértesítő e-mailből",
     }
 
 
@@ -1278,7 +1331,15 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
         if not maradek:
             er.latott[kulcs] = ma.isoformat()
             return
-    if ctx.auto and not mell and (adat := ertesito_szamla(torzs, datum)):
+    if ctx.auto and not mell and (adat := ertesito_szamla(torzs, datum)) and adat.get("kozmu") == "elofizetes":
+        # 2.14.0: biztosítói díjértesítő – a háztartás „Előfizetések és biztosítások” fiókjához (a tételt a HA-oldal választja)
+        tetelesek = [f for f in ctx.auto if f.kozmu == "elofizetes"]
+        if len(tetelesek) == 1 and any(felado_illeszkedik(c, m) for c in cimek for m in BIZTOSITO_FELADOK):
+            _ertesito(tetelesek[0], adat, ctx, datum, kulcs)
+            er.latott[kulcs] = ma.isoformat()
+            return
+        ketes.extend(f.nev for f in tetelesek if len(tetelesek) > 1)
+    elif ctx.auto and not mell and (adat := ertesito_szamla(torzs, datum)):
         jel = ertesito_jel(adat, felado_szolgaltatok(cimek, ctx.felado_terkep))
         if jel is not None:
             jeloltek_t, ok = tartalom_valasztas(jel, ctx.auto)

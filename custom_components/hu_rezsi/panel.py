@@ -22,7 +22,8 @@ from homeassistant.util import dt as dt_util
 
 from .gaz_atalany import havi_mj
 from .beallitas import elszamolas_mod, fix_dijas, idoszak_mod, kategoria as fiok_kategoria, reszszamlas, tetelekbol, tipus as fiok_tipus
-from . import elofizetes, fizetes, kimutatas
+from . import elofizetes, fizetes, kimutatas, penztar
+from .osszesites import nem_szamlazott, penztar_fiok
 from . import hatarido_ertesites, panel_beallitas
 from . import fioktipusok
 from . import szamlak as szamlak_mod
@@ -211,6 +212,7 @@ def _tetel_fiok_adat(koord: Any, sid: str, sub: Any, a: Any, tarolt: dict[str, A
         "szamla_stat": st, "utem": a.utem if a else None,
         "szamlak": _szamla_lista(koord, sid, tarolt, fiz),
         "fizetes": fizetes.osszesito([x for k, x in fiz.items() if k not in kihagy], date.today()),
+        "penztar": penztar_fiok(koord, sid, a, date.today()),  # 2.14.0: a mostani hónap pénztárkönyv szerint
         # a mérős fiókok mezői – itt üresek
         "almero": False, "napelem_mod": "nincs", "dijszabas": sub.data.get("dijszabas"), "dijszabas_info": None,
         "almero_idenyben": False, "gaz_atalany": None, "regiszterek": [], "reszszamlas": False, "elszamolas_mod": None,
@@ -288,6 +290,8 @@ def _fiok_adat(hass: HomeAssistant, koord: Any, sid: str, sub: Any) -> dict[str,
     } if folyo else None
     ugyfel = max(((x.get("kelte") or "", x["ugyfel"]) for x in (tarolt.get("szamlak") or {}).values() if x.get("ugyfel")), default=None)
     adat["ugyfel"] = ugyfel[1] if ugyfel else None
+    # 2.14.0: a mostani hónap pénztárkönyv szerint – minden fióknál (a mérés nélküli – távközlés, hitel – is)
+    adat["penztar"] = penztar_fiok(koord, sid, a, date.today())
     if a is None or a.nyitott is None:
         return adat
     ny = a.nyitott
@@ -526,8 +530,8 @@ def ws_adatok(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
             # a tételes (előfizetéses) fióknak nincs időszaka: eddig és várható is az e havi esedékes tételek (mint a szenzoroknál)
             return {"eddig": sum(havi(f, "eddig", "eddig") for f in aktiv if (f.get("eddig") or f.get("teteles")) and f.get("kategoria", "rezsi") == kat),
                     "varhato": sum(havi(f, "varhato", "havi") for f in aktiv if (f.get("varhato") or f.get("teteles")) and f.get("kategoria", "rezsi") == kat),
-                    "esedekes": sum((f.get("esedekes") or {}).get("e_havi_osszesen", 0) for f in ff)
-                    + sum(x["osszeg"] for f in ff for x in (f.get("uton_szamlak") or []))}
+                    # 2.14.0: pénztárkönyv szerint – az e hónapban kifizetett + a kifizetetlen + a még nem érkezett
+                    "esedekes": sum((f.get("penztar") or {}).get("osszesen", 0) for f in ff)}
 
         rezsi = osszegek("rezsi")
         # A szolgáltató közös folyószámlája (MVM: egy ügyfél minden villany-fiókja egy számlán): a legutóbbi számla
@@ -562,9 +566,7 @@ def ws_adatok(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
 
 def _nem_szamlazott(a: Any) -> int:
     """Esedékes, de még nem számlázott összeg: e havi várható számla + úton lévő számlák (mint a panel összesítője)."""
-    if not a:
-        return 0
-    return int((a.esedekes or {}).get("e_havi_varhato") or 0) + sum(int(x.get("osszeg") or 0) for x in (a.uton_szamlak or []))
+    return nem_szamlazott(a)
 
 TARIFA_JEL = {"a1": "A1", "a2": "A2", "b": "B", "b_geo": "GEO", "b_komfort": "B Komfort", "d": "D", "h": "H", "hmke": "HMKE"}
 
@@ -736,6 +738,7 @@ def ws_szamla_kimutatas(hass: HomeAssistant, connection: websocket_api.ActiveCon
         return
     koord = entry.runtime_data
     sorrend = {k: t.sorrend for k, t in fioktipusok.TIPUSOK.items()}
+    ma = dt_util.now().date()
     fiokok = []
     for sid, sub in koord.fiokok().items():
         tarolt = koord.tarolo.fiok(sid)
@@ -756,7 +759,9 @@ def ws_szamla_kimutatas(hass: HomeAssistant, connection: websocket_api.ActiveCon
                 ({"sorszam": k, **{kk: x.get(kk) for kk in ("kelte", "osszeg", "szamlaertek", "tipus", "idoszak", "kezi", "forras",
                                                                "elszamolt_kwh", "elszamolt_gaz", "elszamolt_viz",
                                                                "egyeb_tetelek", "folyoszamla", "hatarido")},
-                  "fizetes": fiz_.get(k)}
+                  "fizetes": fiz_.get(k),
+                  # 2.14.0: a pénztári hónap (a kifizetés hónapja) és a jellege – a táblázat ez szerint csoportosít
+                  **dict(zip(("penztar_ho", "penztar_jelleg"), penztar.besorolas(x, fiz_.get(k), ma)))}
                  for k, x in (tarolt.get("szamlak") or {}).items() if x.get("kelte")),
                 key=lambda y: y["kelte"],
             ),

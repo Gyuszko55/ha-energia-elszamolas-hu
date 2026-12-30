@@ -29,7 +29,8 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from . import email_szamlak as es, fioktipusok, outlook_oauth as oauth
+from . import elofizetes, email_szamlak as es, fioktipusok, outlook_oauth as oauth
+from .beallitas import tetelekbol
 from types import MappingProxyType
 
 from .const import (
@@ -203,6 +204,8 @@ def ismert_sorszamok(tarolo_adat: dict[str, Any]) -> set[str]:
         ki |= set(t.get("szamlak") or {})
         ki |= {x.get("sorszam") for x in t.get("fuggo") or [] if x.get("sorszam")}
         ki |= {x.get("sorszam") for x in t.get("elvetett_szamlak") or [] if x.get("sorszam")}
+        # 2.14.0: a tételre rögzített biztosítói díjértesítők valódi sorszáma
+        ki |= {x.get("sorszam") for x in (t.get(elofizetes.ERTESITO) or {}).values() if isinstance(x, dict) and x.get("sorszam")}
     return ki
 
 
@@ -275,9 +278,18 @@ class EmailFigyelo:
         return (sid, sub.title, dict(sub.data), dict(self.koord.tarolo.adat.get("fiokok", {}).get(sid) or {}), self._feladok(dict(sub.data)))
 
     def auto_fiokok(self, pf_sid: str) -> list[tuple[str, str, dict[str, Any], dict[str, Any], list[str]]]:
-        """A postafiókhoz tartalom szerint (email_auto) rendelt fiókok."""
-        return [self._fiok_info(sid, sub) for sid, sub in self.koord.fiokok().items()
-                if pf_sid in (sub.data.get(CONF_EMAIL_POSTAFIOKOK) or []) and sub.data.get(CONF_EMAIL_AUTO)]
+        """A postafiókhoz tartalom szerint (email_auto) rendelt fiókok. 2.14.0: a tételekkel bíró „Előfizetések és
+        biztosítások” fiók külön bekötés nélkül is (a háztartás minden postafiókjában): a biztosítók díjértesítőihez."""
+        ki = [self._fiok_info(sid, sub) for sid, sub in self.koord.fiokok().items()
+              if pf_sid in (sub.data.get(CONF_EMAIL_POSTAFIOKOK) or []) and sub.data.get(CONF_EMAIL_AUTO)]
+        megvan = {x[0] for x in ki}
+        tetel_adatok = getattr(self.koord, "tetel_adatok", None)
+        for sid, sub in self.koord.fiokok().items():
+            if sid in megvan or not tetelekbol(dict(sub.data)) or not (tetel_adatok and tetel_adatok(sid)):
+                continue
+            info = self._fiok_info(sid, sub)
+            ki.append((*info[:4], sorted({*info[4], *es.BIZTOSITO_FELADOK})))
+        return ki
 
     def bekotott(self, pf_sid: str) -> list[dict[str, Any]]:
         """A postafiókhoz kötött fiókok a panelnek: név és mód (automatikus / kézi szűrő)."""
@@ -693,6 +705,12 @@ class EmailFigyelo:
                 tarolt = self.koord.tarolo.fiok(x["fiok"])
                 if a["sorszam"] in (tarolt.get("szamlak") or {}):
                     continue
+                if a.get("kozmu") == "elofizetes" and tetelekbol(dict(fiokok[x["fiok"]].data)):
+                    # 2.14.0: biztosítói díjértesítő – a tétel esedékességére (nem külön számla: nem számolódik kétszer)
+                    if (gen := elofizetes.ertesito_rogzites(tarolt, self.koord.tetel_adatok(x["fiok"]), a)) is not None:
+                        kesz.append(x | {"tetel_szamla": gen})
+                        continue
+                    _LOGGER.info("%s: a díjértesítőhöz (%s) nincs egyértelmű tétel – külön számlaként rögzítve", x["fiok_nev"], a["sorszam"])
                 adat = {
                     "kelte": date.fromisoformat(a["kelte"]), "osszeg": a["osszeg"], "tipus": "egyeb", "sorszam": a["sorszam"],
                     "megjegyzes": a.get("megjegyzes") or "Számlaértesítő e-mailből",
@@ -718,6 +736,8 @@ class EmailFigyelo:
                           + (f" (határidő {x['adat']['hatarido']})" if x["adat"].get("hatarido") else "") for x in kesz),
                 title=f"Rezsikövető – {self.entry.title}: számla e-mailből", notification_id=f"{DOMAIN}_email_{self.entry.entry_id}",
             )
+            if any(x.get("tetel_szamla") for x in kesz) and hasattr(self.koord, "tetel_frissites"):
+                await self.koord.tetel_frissites()
             await self.koord.async_request_refresh()
         return kesz
 
