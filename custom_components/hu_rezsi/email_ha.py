@@ -283,13 +283,21 @@ class EmailFigyelo:
         ki = [self._fiok_info(sid, sub) for sid, sub in self.koord.fiokok().items()
               if pf_sid in (sub.data.get(CONF_EMAIL_POSTAFIOKOK) or []) and sub.data.get(CONF_EMAIL_AUTO)]
         megvan = {x[0] for x in ki}
-        tetel_adatok = getattr(self.koord, "tetel_adatok", None)
-        for sid, sub in self.koord.fiokok().items():
-            if sid in megvan or not tetelekbol(dict(sub.data)) or not (tetel_adatok and tetel_adatok(sid)):
+        for sid, sub in self._biztositoi_fiokok().items():
+            if sid in megvan:
                 continue
             info = self._fiok_info(sid, sub)
             ki.append((*info[:4], sorted({*info[4], *es.BIZTOSITO_FELADOK})))
         return ki
+
+    def _biztositoi_fiokok(self) -> dict[str, Any]:
+        """2.14.0: a tételekkel bíró „Előfizetések és biztosítások” fiókok – a háztartás minden postafiókjához kötöttnek
+        számítanak (a biztosítók díjértesítőihez), külön bekötés nélkül."""
+        tetel_adatok = getattr(self.koord, "tetel_adatok", None)
+        if not tetel_adatok:
+            return {}
+        return {sid: sub for sid, sub in self.koord.fiokok().items()
+                if tetelekbol(dict(getattr(sub, "data", None) or {})) and tetel_adatok(sid)}
 
     def bekotott(self, pf_sid: str) -> list[dict[str, Any]]:
         """A postafiókhoz kötött fiókok a panelnek: név és mód (automatikus / kézi szűrő)."""
@@ -301,6 +309,10 @@ class EmailFigyelo:
                 ki.append({"sid": sid, "nev": sub.title, "mod": "auto"})
             elif es.lista(sub.data.get(CONF_EMAIL_FELADOK)):
                 ki.append({"sid": sid, "nev": sub.title, "mod": "kezi"})
+        # 2.14.1: a tételes (biztosítói) fiók is kötött – így a felzárkózó átnézés (180 nap) egyszer a már korábban
+        # „nem számlának” látott díjértesítőket is beolvassa
+        megvan = {x["sid"] for x in ki}
+        ki.extend({"sid": sid, "nev": sub.title, "mod": "auto"} for sid, sub in self._biztositoi_fiokok().items() if sid not in megvan)
         return ki
 
     def takaritas(self) -> None:
@@ -329,7 +341,9 @@ class EmailFigyelo:
         kotott = self.kotott_fiokok(pf_sid)
         if "felzarkozott" not in all_:
             fiokok = self.koord.tarolo.adat.get("fiokok", {})
-            all_["felzarkozott"] = sorted(s for s in kotott if (fiokok.get(s) or {}).get("szamlak"))
+            # a tételes fiók számlái előállítottak (nem e-mailből jöttek): attól még nem felzárkózott
+            biztositoi = set(self._biztositoi_fiokok())
+            all_["felzarkozott"] = sorted(s for s in kotott if (fiokok.get(s) or {}).get("szamlak") and s not in biztositoi)
         return kotott - set(all_["felzarkozott"])
 
     def indit(self) -> None:

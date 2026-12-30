@@ -170,3 +170,24 @@ def test_ha_oldal_tetel_nelkul_kulon_szamla(monkeypatch):
     er = SimpleNamespace(ertesitok=[{"fiok": "F", "fiok_nev": "Előfizetések", "adat": adat, "kulcs": "k"}], latott={})
     asyncio.run(fig._ertesitok(er))
     assert "202600000777" in tarolt["szamlak"] and not tarolt.get(E.ERTESITO)
+
+
+def test_teteles_fiok_kotott_es_felzarkozik(monkeypatch):
+    """2.14.1: a tételes fiók a postafiók kötött fiókjai közt van (mod auto), és – mivel még nem zárkózott fel – a
+    felzárkózó átnézés egyszer a korábban „nem számlának” látott díjértesítőket is beolvassa."""
+    from types import SimpleNamespace
+    from custom_components.hu_rezsi import email_ha
+
+    subs = {"F": SimpleNamespace(title="Előfizetések", data={"kozmu": "elofizetes", "dijszabas": "elofizetes/tetelek"}),
+            "V": SimpleNamespace(title="Villany", data={"kozmu": "villany", "email_postafiokok": ["P"], "email_auto": True})}
+    tarolo_adat = {"fiokok": {"F": {"szamlak": {"T-lak-2026-12": {}}}, "V": {"szamlak": {"1": {}}}}, "postafiokok": {"P": {}}}
+    koord = SimpleNamespace(fiokok=lambda: subs, tetel_adatok=lambda sid: [_tetel("lak", "Lakás", 30000)] if sid == "F" else [],
+                            tarolo=SimpleNamespace(adat=tarolo_adat))
+    fig = object.__new__(email_ha.EmailFigyelo)
+    fig.koord = koord
+    assert {(b["sid"], b["mod"]) for b in fig.bekotott("P")} == {("V", "auto"), ("F", "auto")}
+    # régi tár (még nincs „felzarkozott”): a számlás villanyfiók felzárkózottnak számít, a tételes (előállított díjak) nem
+    assert fig.uj_kotesek("P") == {"F"}
+    # tételek nélkül nincs kötés
+    koord.tetel_adatok = lambda sid: []
+    assert {b["sid"] for b in fig.bekotott("P")} == {"V"}

@@ -1,5 +1,12 @@
 # Változások
 
+## Rezsikövető 2.14.1 – 2026-12-30
+
+- **Biztosítói díjértesítő – a már meglévő levelek:** a tételekkel bíró „Előfizetések és biztosítások” fiók a
+  postafiók kötött fiókjai közé kerül, így a frissítés utáni első felzárkózó átnézés (az utolsó 180 nap) egyszer a
+  korábban már átnézett, akkor még fel nem ismert díjértesítőket is beolvassa. A panel e-mail blokkjában a fiók a
+  bekötött fiókok között látszik.
+
 ## Rezsikövető 2.14.0 – 2026-12-30
 
 - **Havi összeg pénztárkönyv szerint:** egy számla abba a hónapba tartozik, amikor kifizetted – nem a kiállítás és
