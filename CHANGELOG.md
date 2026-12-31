@@ -1,5 +1,16 @@
 # Változások
 
+## Rezsikövető 2.16.0 – 2026-12-31
+
+- **A Mátrixban a tételes fiókok is látszanak:** az előfizetések, biztosítások (tételes) fiókja eddig kimaradt az
+  elszámolási mátrixból és a számlanaptárból. Most saját sort kap: tételek száma és gyakorisága, havi átlag és éves
+  összeg, a következő esedékes tétel(ek) neve és összege, nyitott / lejárt tételek (lejárt: „figyelj rá”). A
+  számlanaptárban havonta egy összesítő („Sz×11”, koppintásra a hónap összege), a következő hónapokban a tételek
+  gyakorisága szerinti várható összeg.
+- **Nyomtatható mátrix:** nyomtató ikon a nézetváltó mellett – az éppen látott nézet (Elszámolás vagy Számlanaptár)
+  A4 fekvő lapon, színes cellákkal, a teendők listájával és a jelmagyarázattal; a böngésző nyomtatási ablakából PDF
+  is menthető.
+
 ## Rezsikövető 2.15.2 – 2026-12-31
 
 - **Nem vész el az első e-mailes számla, ha a fiók még nincs a postafiókhoz kötve:** az óránkénti átnézés eddig a

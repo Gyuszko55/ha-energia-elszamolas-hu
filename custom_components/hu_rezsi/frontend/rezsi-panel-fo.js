@@ -884,7 +884,32 @@ class HuRezsiPanel extends HTMLElement {
     return { dk, havi: true, reszben: allapot(dk).reszben };
   }
 
+  // 2.16.0: tételes fiók (előfizetések, biztosítások) sora – nincs mérése, időszaka; a tételekből és az esedékességből.
+  _mxTetelesCellak(f) {
+    const t = f.tetelek || [], es = f.esedekes || {}, fz = f.fizetes || {}, na = (r) => ({ s: "na", t: "–", r });
+    const havi = t.reduce((a, x) => a + (x.havi_ft || 0), 0), eves = t.reduce((a, x) => a + (x.eves_ft || 0), 0);
+    const gy = [...new Set(t.map((x) => (x.gyakorisag_honap === 1 ? "havi" : (TOBBHAVI[x.gyakorisag_honap] || `${x.gyakorisag_honap} havi`).toLowerCase())))];
+    const c = {
+      meres: { s: "na", t: "nincs mérő", r: "Tételes fiók: minden tétel fix összegű, nincs mögötte mérés." },
+      mod: { s: "ok", t: f.tipus?.mod_felirat || "tételes", r: f.tipus?.mod_magyarazat || "Minden sor egy tétel saját összeggel, gyakorisággal és esedékességgel." },
+      utem: { s: "ok", t: "tételenként", sub: `${t.length} tétel${gy.length ? ` · ${gy.join(", ")}` : ""}`, r: "Minden tételnek saját gyakorisága és esedékessége van." },
+      folyo: es.e_havi_kiallitott != null ? { s: "ok", t: "e havi", sub: ft(es.e_havi_kiallitott), r: "Az ebben a hónapban esedékessé vált tételek összege." } : na("Nincs elszámolási időszak."),
+      varhato: t.length ? { s: "ok", t: `havi ${ft(havi)}`, sub: `évente ${ft(eves)}`, r: "A tételek havi átlaga (a negyedéves, éves díjak arányosan), illetve egy évre." } : na("Nincs tétel."),
+      dikt: na("Ennél a fióknál nincs diktálás."), eves: na("Nincs éves elszámolás."),
+    };
+    if (es.kovetkezo_datum) {
+      const kik = t.filter((x) => x.kovetkezo_datum === es.kovetkezo_datum).map((x) => x.nev);
+      c.kov = { s: es.elmaradt ? "tenni" : "ok", t: `${fejNap(es.kovetkezo_datum)}`, sub: `${ft(es.kovetkezo_osszeg)}${kik.length ? ` · ${kik.join(", ")}` : ""}`,
+        r: "A következő esedékes tétel(ek) a tételek gyakorisága és esedékessége szerint." };
+    } else c.kov = na("Nincs esedékes tétel.");
+    c.foly = fz.lejart_db ? { s: "tenni", t: `lejárt ${ft(fz.lejart_ft)}`, sub: `${fz.lejart_db} tétel`, r: "Lejárt határidejű, ki nem fizetett tételek." }
+      : fz.nyitott_db ? { s: "becs", t: `nyitott ${ft(fz.nyitott_ft)}`, sub: `${fz.nyitott_db} tétel${fz.kovetkezo_hatarido ? ` · határidő ${fejNap(fz.kovetkezo_hatarido)}` : ""}`, r: "Még nem fizetett, nem lejárt tételek." }
+      : { s: "ok", t: "rendezett", r: "Nincs nyitott tétel." };
+    return c;
+  }
+
   _mxCellak(f, ma, tarsak = []) {
+    if (f.teteles) return this._mxTetelesCellak(f);
     const fe = f.fejlec || {}, fo = fe.folyo || {}, kv = fe.kovetkezo || {}, u = f.utem || {}, es = f.esedekes || {}, eg = fe.egyenleg;
     const fix = f.fix_dij, resz = f.reszszamlas, mod = f.elszamolas_mod, p = u.szamlazas_honap || 1;
     const diktSz = mod === "diktalas" || f.diktalas_szerint;
@@ -964,7 +989,7 @@ class HuRezsiPanel extends HTMLElement {
     const ma = new Date(), maHo = `${ma.getFullYear()}-${String(ma.getMonth() + 1).padStart(2, "0")}`;
     this._mxAll = this._mxAll || {};
     const all = (this._mxAll[h.entry_id] = this._mxAll[h.entry_id] || { nezet: "elszamolas", val: null });
-    const fiokok = mvmOsszevon(h.fiokok.filter((f) => !f.hiba && !f.megszunt && !f.teteles));  // a tételes fióknak nincs mérése, időszaka
+    const fiokok = mvmOsszevon(h.fiokok.filter((f) => !f.hiba && !f.megszunt));  // 2.16.0: a tételes fiók is (saját cellákkal)
     const cellak = Object.fromEntries(fiokok.map((f) => {
       const c = this._mxCellak(f, ma, fiokok);
       // Összevont MVM-sor: ahol a tarifák eltérnek (pl. más az időszak), mindkét érték látszik.
@@ -994,7 +1019,7 @@ class HuRezsiPanel extends HTMLElement {
         <div class="mxertek">${ft(x.o)}<span class="mxpill mx-${x.uton ? "tenni" : x.var ? "becs" : "ok"}">${esc(x.cim)}</span></div></div><div class="mxjobb">
         ${x.n ? `<div class="kicsi">${x.var ? "Várható kelte" : "Kelte"}: ${nap(x.n)}${x.var ? " körül" : ""}</div>` : ""}
         ${x.i?.[0] ? `<div class="kicsi">Elszámolt időszak: ${nap(x.i[0])} – ${nap(x.i[1])}</div>` : ""}
-        ${x.uton || x.var ? "" : (() => {
+        ${x.uton || x.var || x.ossz ? "" : (() => {
           // Beérkezett számla: sorszám, honnan jött (beolvasott fájl / AI / kézzel), megjegyzés, határidő, fizetés.
           const kezzel = x.kezi || x.forr === "kezi";
           const honnan = kezzel ? "kézzel rögzítve" : x.forr === "ai" ? `AI-val kiolvasva${x.fajl ? ` (${esc(x.fajl)})` : ""}`
@@ -1006,7 +1031,7 @@ class HuRezsiPanel extends HTMLElement {
             <div class="kicsi">${honnan}${x.megj ? ` · megjegyzés: ${esc(x.megj)}` : ""}</div>
             ${x.hat || fiz ? `<div class="kicsi">${x.hat ? `Fizetési határidő: ${nap(x.hat)}` : ""}${x.hat && fiz ? " · " : ""}${fiz}</div>` : ""}`;
         })()}
-        <div>${x.uton ? "A lezárt időszakra saját számítás van, számla még nem jött. Ha egy későbbi számla elszámolja, magától rendezettnek veszi."
+        <div>${x.ossz ? "A hónapban esedékessé vált tételek (előfizetések, biztosítások) összege; tételenként a fiók lapján látszanak." : x.uton ? "A lezárt időszakra saját számítás van, számla még nem jött. Ha egy későbbi számla elszámolja, magától rendezettnek veszi."
           : x.var ? "Az ütem és a legutóbbi számlák alapján: átalánynál az átalány, mért fióknál a folyó időszak várható díja, fix díjnál a díj." : ""}</div></div>`;
     } else {
       let [sid, k] = (all.val || "").split("|");
@@ -1030,7 +1055,22 @@ class HuRezsiPanel extends HTMLElement {
           const p = f.utem?.szamlazas_honap || 1, kv = f.fejlec?.kovetkezo || {}, uton = f.uton_szamlak || [];
           const kel = uton.length ? null : kv.kelte || f.esedekes?.kovetkezo_datum;
           const varh = [];
-          if (kel) { const d = new Date(kel + "T12:00:00"); for (let j = 0; j < 4; j++) { const x = new Date(d.getFullYear(), d.getMonth() + j * p, Math.min(d.getDate(), 28)); varh.push({ h: `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`, n: j ? null : kel, elso: !j }); } }
+          if (f.teteles) {
+            // Tételenként a következő esedékességtől a gyakoriság szerint, hónaponként összegezve (2.16.0).
+            const veg = honapok[honapok.length - 1], ho = {};
+            for (const x of f.tetelek || []) {
+              if (!x.kovetkezo_datum) continue;
+              const d = new Date(x.kovetkezo_datum + "T12:00:00");
+              for (let j = 0; j < 24; j++) {
+                const y = new Date(d.getFullYear(), d.getMonth() + j * (x.gyakorisag_honap || 1), 1);
+                const hh = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, "0")}`;
+                if (hh > veg) break;
+                (ho[hh] = ho[hh] || { o: 0, n: [], elso: hh === (f.esedekes?.kovetkezo_datum || "").slice(0, 7) }).o += x.osszeg_ft || 0;
+                ho[hh].n.push(x.nev);
+              }
+            }
+            Object.entries(ho).forEach(([h2, v]) => varh.push({ h: h2, o: v.o, nevek: v.n, elso: v.elso }));
+          } else if (kel) { const d = new Date(kel + "T12:00:00"); for (let j = 0; j < 4; j++) { const x = new Date(d.getFullYear(), d.getMonth() + j * p, Math.min(d.getDate(), 28)); varh.push({ h: `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`, n: j ? null : kel, elso: !j }); } }
           const dkx = this._mxDiktalas(f, ma, fiokok), dk = dkx?.dk, lv = f.fix_dij ? null : f.utem?.kovetkezo_leolvasas;
           const ke = f.fix_dij || lv ? null : f.utem?.kovetkezo_elszamolas;
           const tartam = (a, b) => (a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}–${+b.slice(8)}.` : `${+a.slice(8)}.–${HONAP[+b.slice(5, 7) - 1]} ${+b.slice(8)}.`);
@@ -1041,8 +1081,16 @@ class HuRezsiPanel extends HTMLElement {
                   forr: x.forras || null, kezi: !!x.kezi, fajl: x.fajl ? (x.fajl.split(".").pop() || "").toUpperCase() : null, megj: x.megjegyzes || null,
                   hat: x.hatarido || x.fizetes?.hatarido || null, fiz: x.fizetes ? { f: !!x.fizetes.fizetve, d: x.fizetes.datum || null, m: x.fizetes.forras || null,
                   nf: !!x.fizetes.nincs_fizetendo, fd: !!x.fizetes.fedezve, l: !!x.fizetes.lejart } : null }, x.tipus === "storno" ? " mxstorno" : ""));
+            if (f.teteles && t.length > 1) {
+              // Tételes fiók: a hónap tételei egy összesítő sorban (2.16.0) – különben egy hónap akár tucatnyi sor.
+              const hx = (f.szamlak || []).filter((x) => (x.kelte || "").slice(0, 7) === m && x.tipus !== "storno"), o = hx.reduce((a, x) => a + Number(x.osszeg || 0), 0);
+              t.length = 0;
+              t.push(tetel("ok", "Sz", o, { fiok: f.nev, cim: `${hx.length} tétel összesen`, o, ossz: true }).replace("</span>", `×${hx.length}</span>`));
+            }
             if (uton.length && m === maHo) t.push(tetel("tenni", "?", uton[0].osszeg_brutto ?? uton[0].osszeg, { fiok: f.nev, cim: "még nem érkezett számla", o: uton[0].osszeg_brutto ?? uton[0].osszeg, i: [uton[0].kezdet || uton[0].tol, uton[0].ig], uton: true }, " mxvarhato"));
-            varh.filter((v) => v.h === m).forEach((v) => t.push(tetel(v.elso ? "becs" : "na", "~", kv.fizetendo ?? kv.dij, { fiok: f.nev, cim: v.elso ? "következő várható számla" : "ütem szerint várható", o: kv.fizetendo ?? kv.dij, n: v.n, var: true }, " mxvarhato")));
+            varh.filter((v) => v.h === m).forEach((v) => t.push(v.nevek
+              ? tetel(v.elso ? "becs" : "na", "~", v.o, { fiok: f.nev, cim: `esedékes tételek: ${v.nevek.join(", ")}`, o: v.o, var: true }, " mxvarhato")
+              : tetel(v.elso ? "becs" : "na", "~", kv.fizetendo ?? kv.dij, { fiok: f.nev, cim: v.elso ? "következő várható számla" : "ütem szerint várható", o: kv.fizetendo ?? kv.dij, n: v.n, var: true }, " mxvarhato")));
             if (dk && dk[0].slice(0, 7) === m) t.push(dkx.kesz
               ? `<span class="mxjel mxkesz" title="Diktálva: ${esc(nap(dkx.kesz.datum))} (ablak: ${esc(nap(dk[0]))} – ${esc(nap(dk[1]))})">D ✓ ${+dkx.kesz.datum.slice(8)}.</span>`
               : `<span class="mxjel" title="Diktálási ablak: ${esc(nap(dk[0]))} – ${esc(nap(dk[1]))}${dkx.reszben ? ` – kész: ${esc(dkx.reszben.join(", "))}` : ""}">D ${tartam(dk[0], dk[1])}</span>`);
@@ -1054,7 +1102,7 @@ class HuRezsiPanel extends HTMLElement {
         }).join("")}</tbody></table>`;
     } else {
       tabla = `<table class="mxtabla"><thead><tr><th>Fiók</th>${MX_OSZL.map(([, n, a]) => `<th><span class="mxo">${n}</span>${a}</th>`).join("")}</tr></thead><tbody>
-        ${fiokok.map((f) => `<tr>${fiokCella(f, KOZMU[f.kozmu] || f.kozmu)}${MX_OSZL.map(([k]) => {
+        ${fiokok.map((f) => `<tr>${fiokCella(f, KOZMU[f.kozmu] || (f.teteles ? "tételes" : f.kozmu))}${MX_OSZL.map(([k]) => {
           const c = cellak[f.sid][k] || { s: "na", t: "–" }, id = `${f.sid}|${k}`;
           return `<td class="mxcella mx-${c.s}${all.val === id ? " valasztott" : ""}" role="button" tabindex="0" data-mxcella="${esc(id)}" data-entry="${e}">
             <div class="mxt">${esc(c.t)}</div>${c.sub ? `<div class="kicsi">${esc(c.sub)}</div>` : ""}${c.bar != null ? `<div class="mxsav"><i style="width:${(c.bar * 100).toFixed(1)}%"></i></div>` : ""}</td>`;
@@ -1063,7 +1111,10 @@ class HuRezsiPanel extends HTMLElement {
     const jelm = all.nezet === "naptar"
       ? `<span class="mx-ok"><span class="mxbetu">E</span>elszámoló</span><span class="mx-ata"><span class="mxbetu">R</span>részszámla</span><span class="mx-ok"><span class="mxbetu">Sz</span>számla, <span class="mxbetu">Ő</span>előírás</span><span class="mx-na"><span class="mxbetu">S</span>sztornó</span><span class="mx-becs mxvarhato"><span class="mxbetu">~</span>következő várható</span><span class="mx-tenni mxvarhato"><span class="mxbetu">?</span>még nem érkezett</span><span><span class="mxjel">D</span>diktálási ablak</span><span><span class="mxjel mxkesz">D ✓</span>diktálva</span><span><span class="mxjel">É</span>éves leolvasás, elszámolás</span>`
       : Object.entries(ALL).map(([k, n]) => `<span class="mx-${k}"><i class="mxnegyzet"></i>${n}</span>`).join("");
-    return `<div class="mxlap"><div class="mxfej">${teendo}${valto}</div><div class="mxreszlet" aria-live="polite">${reszlet}</div>
+    this._mxNyomtatni = this._mxNyomtatni || {};
+    this._mxNyomtatni[h.entry_id] = { haz: h.nev, nezet: all.nezet, tabla, jelm, tenni: tenni.map((x) => `${x.n}: ${x.nev} – ${x.c.t}`) };
+    const nyomt = `<button type="button" class="ikongomb mxnyomtat" data-mxnyomtat="${e}" title="Nyomtatás / PDF" aria-label="Mátrix nyomtatása"><ha-icon icon="mdi:printer"></ha-icon></button>`;
+    return `<div class="mxlap"><div class="mxfej">${teendo}<div class="mxfejjobb">${valto}${nyomt}</div></div><div class="mxreszlet" aria-live="polite">${reszlet}</div>
       <div class="tablagorgeto mxgorgo">${tabla}</div><div class="mxjelm">${jelm}</div>
       <div class="kicsi temamegj">Kattints egy cellára: felül látszik, miből jön az érték. A mátrix a fiókok meglévő adataiból épül (a kártya szakaszai sorban); a számlanaptár az elmúlt 8 és a következő 3 hónap számláit mutatja – a várhatókat az ütem szerint.</div></div>`;
   }
@@ -1223,6 +1274,8 @@ class HuRezsiPanel extends HTMLElement {
       const haz = (id) => (this._adat?.haztartasok || []).find((x) => x.entry_id === id);
       r.addEventListener("click", (ev) => {
         if (ev.target.closest?.("[data-savzar]")) { this._sav = null; this._rajzol(); return; }
+        const mxp = ev.target.closest?.("[data-mxnyomtat]");
+        if (mxp) { this._mxNyomtat(mxp.dataset.mxnyomtat); return; }
         const mx = ev.target.closest?.("[data-mxcella],[data-mxnezet],[data-mxszla]");
         if (mx) {
           // Mátrix: cella / számla kiválasztása, nézetváltás – a vízszintes görgetés megmarad.
@@ -2648,6 +2701,32 @@ class HuRezsiPanel extends HTMLElement {
       ${k.fuggo ? `<p class="kicsi"><b>${nap(k.fuggo.tol)} – ${nap(k.fuggo.ig)}:</b> erre még nincs elszámoló számla – várhatóan ${kw(k.fuggo.mert)}, ${ft(k.fuggo.helyes)}. A teljes elszámolási év helyes díja ${ft(k.ev_helyes)}.</p>` : ""}
       ${hibak.length ? `<div class="evdoboz"><b>Összegzés:</b> a talált számlahibák együtt ${hibaOssz >= 0 ? "kiszámlázatlan díj (pótszámla várható)" : "túlszámlázás (visszajár)"}: <b>${ft(Math.abs(hibaOssz))}</b>.</div>` : ""}
       <p class="kicsi">Tájékoztató számítás a mérőállások és a díjszabás szerint (keret: ${SZAM.format(k.keret_ev)} kWh/év napra arányosan, számlánként egész kWh-ra kerekítve, az elszámolási éven belül halmozva; alapdíj a hónap 1-jei szerint; tételenként kerekítve). A szolgáltató helyesbítése ettől eltérhet.</p>`;
+  }
+
+  // 2.16.0: a mátrix nyomtatható változata (A4 fekvő, színes cellák, jelmagyarázat, teendők) – az éppen látott nézet.
+  _mxNyomtat(entry) {
+    const x = this._mxNyomtatni?.[entry];
+    if (!x) return;
+    const css = [...STILUS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel]) => /^\s*\.(mx|km-)/.test(sel) && !/:hover|mxchip|mxvalto|mxreszlet|mxnyit|mxnyomtat|mxfej/.test(sel))
+      .map(([r]) => r.trim()).join("\n");
+    const tabla = x.tabla.replace(/<ha-icon[^>]*><\/ha-icon>/g, "").replace(/ role="button" tabindex="0"/g, "").replace(/ valasztott/g, "");
+    const ma = new Date();
+    this._nyomtatoKeretbe(`<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>Számlamátrix – ${esc(x.haz)}</title><style>
+      @page { size: A4 landscape; margin: 10mm; }
+      :root { --primary-color: #1f5fa8; --primary-text-color: #111; --secondary-text-color: #555; --card-background-color: #fff; --divider-color: #ccc; --success-color: #2e7d4f; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { font: 9pt/1.35 "Segoe UI", Roboto, Arial, sans-serif; color: #111; margin: 0; }
+      h1 { font-size: 14pt; margin: 0 0 2pt; } .al { color: #555; margin: 0 0 6pt; } .te { margin: 0 0 6pt; } .te li { margin: 0; }
+      ${css}
+      .mxtabla { min-width: 0 !important; font-size: 8pt; border-spacing: 2px; } .mxtabla th { font-size: 7.5pt; padding: 2px 4px; } .mxtabla th .mxo { font-size: 8.5pt; }
+      .mxfiok { position: static; min-width: 0; padding: 3px 5px; } .mxcella, .mxnc, .mxures { min-width: 0; padding: 3px 4px; cursor: default; }
+      .mxszla { font-size: 7.5pt; cursor: default; } .mxjelm { font-size: 8pt; margin-top: 6pt; } tr { break-inside: avoid; } thead { display: table-header-group; }
+      .kicsi { font-size: 7.5pt; color: #555; }
+    </style></head><body class="mxlap">
+      <h1>Számlamátrix – ${esc(x.haz)}</h1>
+      <p class="al">${x.nezet === "naptar" ? "Számlanaptár: az elmúlt 8 és a következő 3 hónap számlái, a várhatók az ütem szerint" : "Elszámolás: fiókonként a mérés, az elszámolás módja, az időszak, a várható díj, a következő számla és az egyenleg"} · ${ma.toLocaleDateString("hu-HU", { year: "numeric", month: "long", day: "numeric" })} · Rezsikövető</p>
+      ${x.tenni.length ? `<div class="te"><b>Amire figyelj (${x.tenni.length}):</b><ul>${x.tenni.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
+      ${tabla}<div class="mxjelm">${x.jelm}</div></body></html>`);
   }
 
   _nyomtatoKeretbe(html) {
@@ -5900,6 +5979,8 @@ const STILUS = `
   .mxchip { border: 0; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; color: var(--mx-tenni);
     background: color-mix(in srgb, var(--mx-tenni) 14%, var(--card-background-color)); }
   .mxchip b { color: var(--primary-text-color); font-weight: 500; }
+  .mxfejjobb { display: inline-flex; gap: 4px; align-items: center; }
+  .mxnyomtat ha-icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); }
   .mxvalto { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 8px; padding: 2px; gap: 2px; }
   .mxvalto button { border: 0; background: none; font: inherit; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 6px; cursor: pointer; color: var(--secondary-text-color); }
   .mxvalto button.aktiv { background: var(--primary-color); color: var(--text-primary-color, #fff); }
@@ -5953,6 +6034,7 @@ const STILUS = `
   .keskeny .mxreszlet { grid-template-columns: 1fr; }
   .keskeny .mxfej { flex-direction: column-reverse; align-items: stretch; }
   .keskeny .mxvalto { align-self: flex-start; }
+  .keskeny .mxfejjobb { align-self: flex-start; }
   .keskeny .mxchip { font-size: 12px; text-align: left; }
   .keskeny .mxfiok { min-width: 118px; padding: 5px 6px; }
   .keskeny .mxfiok ha-icon { display: none; }
