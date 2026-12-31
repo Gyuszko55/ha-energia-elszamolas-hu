@@ -2703,7 +2703,7 @@ class HuRezsiPanel extends HTMLElement {
       .map(([r]) => r.trim()).join("\n");
     const tabla = x.tabla.replace(/<ha-icon[^>]*><\/ha-icon>/g, "").replace(/ role="button" tabindex="0"/g, "").replace(/ valasztott/g, "");
     const ma = new Date();
-    this._nyomtatoKeretbe(`<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>Számlamátrix – ${esc(x.haz)}</title><style>
+    const html = `<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>Számlamátrix – ${esc(x.haz)}</title><style>
       @page { size: A4 landscape; margin: 10mm; }
       :root { --primary-color: #1f5fa8; --primary-text-color: #111; --secondary-text-color: #555; --card-background-color: #fff; --divider-color: #ccc; --success-color: #2e7d4f; }
       * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -2718,7 +2718,75 @@ class HuRezsiPanel extends HTMLElement {
       <h1>Számlamátrix – ${esc(x.haz)}</h1>
       <p class="al">${x.nezet === "naptar" ? "Számlanaptár: az elmúlt 8 és a következő 3 hónap számlái, a várhatók az ütem szerint" : "Elszámolás: fiókonként a mérés, az elszámolás módja, az időszak, a várható díj, a következő számla és az egyenleg"} · ${ma.toLocaleDateString("hu-HU", { year: "numeric", month: "long", day: "numeric" })} · Rezsikövető</p>
       ${x.tenni.length ? `<div class="te"><b>Amire figyelj (${x.tenni.length}):</b><ul>${x.tenni.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
-      ${tabla}<div class="mxjelm">${x.jelm}</div></body></html>`);
+      ${tabla}<div class="mxjelm">${x.jelm}</div></body></html>`;
+    // A telefonok nyomtatója a lap fekvő tájolását (@page) nem veszi figyelembe: ott kész, fekvő A4-es PDF készül.
+    if (this._mobil()) {
+      const nev = `Számlamátrix ${x.haz} ${x.nezet === "naptar" ? "számlanaptár" : "elszámolás"} ${ma.getFullYear()}-${String(ma.getMonth() + 1).padStart(2, "0")}-${String(ma.getDate()).padStart(2, "0")}`;
+      this._mxPdf(html, nev).catch((e) => { console.warn("Rezsikövető: a mátrix PDF-je nem készült el, nyomtatási lap nyílik", e); this._nyomtatoKeretbe(html); });
+      return;
+    }
+    this._nyomtatoKeretbe(html);
+  }
+
+  // A mátrix nyomtatási lapja fekvő A4-es PDF-ként: a lapot a böngésző SVG-n át vászonra rajzolja (a színek és a
+  // tördelés így azonos az asztali nyomtatással), a táblázat sorhatáron törik, a fejléce minden oldalon megismétlődik.
+  async _mxPdf(html, nev) {
+    const LW = 1123, LH = 794, M = 38, N = 2;  // A4 fekvő 96 dpi-n, 10 mm margó, kétszeres felbontás
+    const keret = document.createElement("iframe");
+    keret.setAttribute("aria-hidden", "true");
+    Object.assign(keret.style, { position: "fixed", left: "-9999px", top: "0", width: `${LW - 2 * M}px`, height: `${LH}px`, border: "0", visibility: "hidden" });
+    document.body.appendChild(keret);
+    try {
+      const d = keret.contentDocument;
+      d.open(); d.write(html); d.close();
+      await new Promise((ok) => setTimeout(ok, 100));
+      const tabla = d.querySelector("table"), sorok = [...tabla.tBodies[0].rows];
+      // Ha a táblázat szélesebb a lapnál, az egész lap arányosan kisebb lesz.
+      const szel = Math.max(LW - 2 * M, Math.ceil(tabla.getBoundingClientRect().width));
+      keret.style.width = `${szel}px`;
+      const arany = (LW - 2 * M) / szel, mag = (LH - 2 * M) / arany;
+      const teteje = tabla.getBoundingClientRect().top, fejM = sorok[0] ? sorok[0].getBoundingClientRect().top - teteje : 0;
+      const labM = d.body.getBoundingClientRect().bottom - tabla.getBoundingClientRect().bottom + 12;
+      const lapok = [[]];
+      let y = teteje + fejM;
+      sorok.forEach((s, i) => {
+        const m = s.getBoundingClientRect().height + 3, lab = i === sorok.length - 1 ? labM : 0;
+        if (y + m + lab > mag && lapok.at(-1).length) { lapok.push([]); y = fejM; }
+        lapok.at(-1).push(i);
+        y += m;
+      });
+      const stilus = d.querySelector("style").textContent.replace(/@page[^{]*\{[^}]*\}/, "").replace(/(^|\n)(\s*)body \{/, "$1$2.pdflap {");
+      const kepek = [];
+      for (const [li, lap] of lapok.entries()) {
+        const burok = d.createElement("div");
+        burok.className = "pdflap mxlap";
+        burok.style.width = `${szel}px`;
+        const st = d.createElement("style");
+        st.textContent = stilus;
+        burok.appendChild(st);
+        for (const el of d.body.children) {
+          if (el === tabla) {
+            const t = tabla.cloneNode(true);
+            [...t.tBodies[0].rows].forEach((s, i) => { if (!lap.includes(i)) s.remove(); });
+            burok.appendChild(t);
+          } else if (el.compareDocumentPosition(tabla) & 4 ? li === 0 : li === lapok.length - 1) burok.appendChild(el.cloneNode(true));
+        }
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${LW * N}" height="${LH * N}" viewBox="0 0 ${LW} ${LH}"><g transform="translate(${M} ${M}) scale(${arany})"><foreignObject width="${szel}" height="${Math.ceil(mag)}">${new XMLSerializer().serializeToString(burok)}</foreignObject></g></svg>`;
+        const kep = new Image();
+        kep.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        await kep.decode();
+        const cv = Object.assign(document.createElement("canvas"), { width: LW * N, height: LH * N }), c = cv.getContext("2d");
+        c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height);
+        c.drawImage(kep, 0, 0, cv.width, cv.height);
+        if (lapok.length > 1) { c.fillStyle = "#555"; c.font = `${11 * N}px Roboto, Arial, sans-serif`; c.textAlign = "right"; c.fillText(`${li + 1}/${lapok.length}. oldal`, (LW - M) * N, (LH - 14) * N); }
+        const blob = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.92));
+        if (!blob) throw new Error("üres kép");
+        kepek.push(new Uint8Array(await blob.arrayBuffer()));
+      }
+      this._letolt(this._jpegPdf(kepek, LW * N, LH * N, 842, 595), `${nev.replace(/[\\/:*?"<>|\s]+/g, "_")}.pdf`);
+    } finally {
+      keret.remove();
+    }
   }
 
   async _nyomtatasBongeszoben(html) {

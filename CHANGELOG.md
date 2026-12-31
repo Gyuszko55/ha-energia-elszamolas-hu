@@ -1,5 +1,13 @@
 # Változások
 
+## Rezsikövető 2.16.2 – 2026-12-31
+
+- **A Mátrix telefonról is fekvő A4-ben:** a telefonon a nyomtatási lap álló tájolással jött ki. Mostantól telefonon és
+  tableten a Mátrix nyomtató ikonja (Elszámolás és Számlanaptár) kész, fekvő A4-es PDF-et tölt le, a színes
+  cellákkal, a teendőkkel és a jelmagyarázattal – a letöltött fájlt megnyitva nyomtatható. Ha a táblázat nem fér ki egy
+  oldalra, sorhatáron törik, és a fejléce minden oldalon megismétlődik. Ha a PDF nem készíthető el, a korábbi
+  nyomtatási lap nyílik meg. Asztali böngészőben minden a régi.
+
 ## Rezsikövető 2.16.1 – 2026-12-31
 
 - **Nyomtatás a HA mobilappból:** az app beépített böngészője nem nyomtat, így a nyomtató ikonok (Mátrix, éves
