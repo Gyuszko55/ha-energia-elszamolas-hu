@@ -659,7 +659,9 @@ class HuRezsiPanel extends HTMLElement {
           : `${f.nev}: ${f.fizetes.lejart_db} számla lejárt, nincs kifizetve (${ft(f.fizetes.lejart_ft)}) – ha már fizetted, jelöld a Részletek → Számlák listában` });
       if (f.keret?.atlepes) lista.push({ sid: f.sid, szint: "figy", szoveg: `${f.nev}: várhatóan ${nap(f.keret.atlepes)} körül elfogy a kedvezményes keret` });
       // Ha van éves előrejelzés, az a mérvadó (pl. nyaralónál a nyári ráfizetést a téli átalányok kiegyenlítik).
-      if (f.elszamolas && f.elszamolas.egyenleg < -10000 && !f.egyenleg)
+      // 2.15.1: elszámolás csak átalányos (részszámlás) vagy lezárt fióknál van – óra szerinti (diktálásos, távleolvasott)
+      // fióknál minden számla a mért fogyasztást rendezi, a „ha ma lenne” összeg ott csak a következő számla, nem ráfizetés.
+      if (f.elszamolas && (f.reszszamlas || f.megszunt) && f.elszamolas.egyenleg < -10000 && !f.egyenleg)
         lista.push({ sid: f.sid, szint: "figy", szoveg: `${f.nev}: várható ráfizetés az elszámoláskor kb. ${ft(-f.elszamolas.egyenleg)}` });
       if (f.egyenleg && f.egyenleg.egyenleg < -10000)
         lista.push({ sid: f.sid, szint: "figy", szoveg: `${f.nev}: ${f.utem && f.utem.elszamolas_honap === 6 ? "a félévi" : "az éves"} elszámolásnál (${nap(f.egyenleg.ev_ig)} körül) várható ráfizetés kb. ${ft(-f.egyenleg.egyenleg)}` });

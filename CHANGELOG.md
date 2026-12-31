@@ -1,5 +1,14 @@
 # Változások
 
+## Rezsikövető 2.15.1 – 2026-12-31
+
+- **Nincs hamis „várható ráfizetés” óra szerinti fióknál:** a panel „várható ráfizetés az elszámoláskor” figyelmeztetése
+  eddig minden mért fióknál megjelent, ha a „ha ma lenne az elszámolás” összeg 10 000 Ft-nál nagyobb hiányt mutatott.
+  Óra szerint (diktálás, távleolvasás) számlázott fióknál azonban nincs elszámolás – minden számla a mért fogyasztást
+  rendezi –, így ott ez az összeg csak az utolsó számla óta eltelt fogyasztás díja, vagyis a következő számla. Mostantól
+  a figyelmeztetés – mint a fiók részletei közt a „ha ma lenne az elszámolás” sor – csak átalányos (részszámlás) vagy
+  lezárt fióknál jelenik meg. Ugyanígy a gépi tájékoztató sem kapja meg óra szerinti fióknál.
+
 ## Rezsikövető 2.15.0 – 2026-12-30
 
 - **Hónapválasztás az összesítésben:** a `hu_rezsi.osszesites` szolgáltatás új, nem kötelező `honap` mezőt kapott

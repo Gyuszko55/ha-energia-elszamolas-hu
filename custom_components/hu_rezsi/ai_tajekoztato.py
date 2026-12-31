@@ -139,6 +139,8 @@ def _fiok(f: dict[str, Any], ma: date) -> dict[str, Any]:
               for s in [x for x in f.get("szamlak") or [] if x.get("tipus") != "storno"][:3]]
     fiz = f.get("fizetes") or {}
     e, el, k = f.get("egyenleg"), f.get("elszamolas"), f.get("keret")
+    if not (f.get("reszszamlas") or f.get("megszunt")):
+        el = None  # 2.15.1: óra szerint számlázott fióknál nincs elszámolás – a „ha ma lenne” ott a következő számla
     utem = f.get("utem") or {}
     return _tisztit({
         "nev": f["nev"], "kozmu": KOZMU_NEV.get(f.get("kozmu"), f.get("kozmu")), "kategoria": f.get("kategoria", "rezsi"), "szolgaltato": utem.get("szolgaltato"),
