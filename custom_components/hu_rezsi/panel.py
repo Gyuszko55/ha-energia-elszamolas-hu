@@ -1425,6 +1425,63 @@ class MentesLetoltes(HomeAssistantView):
         return web.FileResponse(utvonal, headers={"Content-Disposition": f'attachment; filename="{fajl}"'})
 
 
+NYOMTATAS_ELETTARTAM = 600  # mp – a mobilapp nyomtatási lapja ennyi ideig nyitható meg
+NYOMTATAS_MAX = 4 * 1024 * 1024
+_AUTO_NYOMTAT = ("<script>addEventListener('load',()=>setTimeout(()=>print(),400))</script>")
+
+
+def _nyomtatasok(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    import time  # noqa: PLC0415
+
+    t = hass.data.setdefault(f"{DOMAIN}_nyomtatas", {})
+    for k in [k for k, v in t.items() if v["lejar"] < time.monotonic()]:
+        del t[k]
+    return t
+
+
+class Nyomtatas(HomeAssistantView):
+    """2.16.1: nyomtatás a HA mobilappból. Az app beágyazott böngészője (WebView) nem nyomtat (a window.print() ott
+    hatástalan), ezért a panel a nyomtatandó lapot ide küldi, és aláírt (rövid ideig érvényes) címen a telefon
+    böngészőjében nyitja meg, ahol a nyomtatás / PDF-mentés működik. A lapot csak a feltöltő felhasználó kapja meg."""
+
+    url = "/api/hu_rezsi/nyomtatas"
+    name = "api:hu_rezsi:nyomtatas"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        import secrets  # noqa: PLC0415
+        import time  # noqa: PLC0415
+
+        if (request.content_length or 0) > NYOMTATAS_MAX:
+            return web.Response(status=413)
+        html = await request.text()
+        if len(html) > NYOMTATAS_MAX or not html.lstrip().lower().startswith("<!doctype html"):
+            return web.Response(status=400)
+        azon = secrets.token_urlsafe(16)
+        _nyomtatasok(request.app["hass"])[azon] = {"html": html, "user": request["hass_user"].id,
+                                                    "lejar": time.monotonic() + NYOMTATAS_ELETTARTAM}
+        return self.json({"azon": azon, "url": f"{self.url}/{azon}"})
+
+
+class NyomtatasLap(HomeAssistantView):
+    """A feltöltött nyomtatási lap (aláírt címmel nyitható; betöltés után a nyomtatási ablak magától nyílik)."""
+
+    url = "/api/hu_rezsi/nyomtatas/{azon}"
+    name = "api:hu_rezsi:nyomtatas_lap"
+    requires_auth = True
+
+    async def get(self, request: web.Request, azon: str) -> web.Response:
+        x = _nyomtatasok(request.app["hass"]).get(azon)
+        if not x or x["user"] != request["hass_user"].id:
+            return web.Response(status=404)
+        html = x["html"]
+        i = html.lower().rfind("</body>")
+        html = html[:i] + _AUTO_NYOMTAT + html[i:] if i >= 0 else html + _AUTO_NYOMTAT
+        return web.Response(text=html, content_type="text/html", headers={
+            "Cache-Control": "no-store", "X-Robots-Tag": "noindex",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'"})
+
+
 async def _kartya_eroforras(hass: HomeAssistant, url: str) -> None:
     """Az indítókártya Lovelace-erőforrása (storage módban): felveszi, vagy új változatnál frissíti az URL-t."""
     try:
@@ -1485,6 +1542,8 @@ async def regisztral_panel(hass: HomeAssistant) -> None:
     for parancs in (ws_mentes_beallitas, ws_mentes_helyek, ws_ha_mentesek, ws_ha_mentesbol, ws_szenzor_lista, ws_szenzor_csere):
         websocket_api.async_register_command(hass, parancs)
     hass.http.register_view(MentesLetoltes())
+    hass.http.register_view(Nyomtatas())
+    hass.http.register_view(NyomtatasLap())
     # A betöltő verziója; a valódi panelt (rezsi-panel-fo.js) a betöltő a módosítási ideje szerint tölti be.
     verzio = (MAPPA / "hu-rezsi-panel.js").stat().st_mtime_ns
     # Az indítókártya (custom:rezsikoveto-kartya) minden oldalon betöltődik – erőforrásként nem kell felvenni.

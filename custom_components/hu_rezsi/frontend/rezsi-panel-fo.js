@@ -1507,15 +1507,7 @@ class HuRezsiPanel extends HTMLElement {
   _reklamNyomtat() {
     if (!this.shadowRoot.querySelector("#reklambody .level") && !this._reklamLevel) return; // nincs levél (pl. nem készíthető el)
     const html = this._reklamHtml();
-    this._nyomtatoKeret?.remove();
-    const f = (this._nyomtatoKeret = document.createElement("iframe"));
-    f.setAttribute("aria-hidden", "true");
-    Object.assign(f.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
-    document.body.appendChild(f);
-    f.contentDocument.open();
-    f.contentDocument.write(html);
-    f.contentDocument.close();
-    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, 300);
+    this._nyomtatoKeretbe(html);
   }
 
   // Jóváhagyásra váró (a számlamappába érkezett) számlák: mi változna velük, összevetve a saját méréssel.
@@ -2729,7 +2721,41 @@ class HuRezsiPanel extends HTMLElement {
       ${tabla}<div class="mxjelm">${x.jelm}</div></body></html>`);
   }
 
+  async _nyomtatasBongeszoben(html) {
+    const jelez = (szoveg, link) => {
+      this._nyomtatoJelzes?.remove();
+      const d = (this._nyomtatoJelzes = document.createElement("div"));
+      Object.assign(d.style, { position: "fixed", left: "50%", bottom: "24px", transform: "translateX(-50%)", zIndex: "9999", background: "#323232", color: "#fff",
+        padding: "12px 16px", borderRadius: "8px", font: "14px/1.4 Roboto, sans-serif", boxShadow: "0 3px 10px rgba(0,0,0,.3)", maxWidth: "90vw" });
+      d.textContent = szoveg;
+      if (link) {
+        const a = document.createElement("a");
+        Object.assign(a, { href: link, target: "_blank", rel: "noopener", textContent: " Megnyitás" });
+        Object.assign(a.style, { color: "#8ab4f8", fontWeight: "500", marginLeft: "8px" });
+        a.addEventListener("click", () => setTimeout(() => d.remove(), 500));
+        d.appendChild(a);
+      }
+      document.body.appendChild(d);
+      setTimeout(() => d.remove(), link ? 30000 : 6000);
+    };
+    try {
+      const v = await this._hass.fetchWithAuth("/api/hu_rezsi/nyomtatas", { method: "POST", body: html, headers: { "Content-Type": "text/html; charset=utf-8" } });
+      if (!v.ok) throw new Error(String(v.status));
+      const { url } = await v.json();
+      const { path } = await this._hass.callWS({ type: "auth/sign_path", path: url, expires: 600 });
+      const cel = new URL(path, location.origin).href;
+      // Az app az új ablakot a telefon böngészőjében nyitja; ha nem nyílt meg, koppintható link.
+      if (!window.open(cel, "_blank")) jelez("A nyomtatási lap kész.", cel);
+      else jelez("A nyomtatási lap a böngészőben nyílik meg – onnan nyomtatható vagy menthető PDF-be.");
+    } catch (e) {
+      jelez(`A nyomtatás nem sikerült (${e.message || e}).`);
+    }
+  }
+
   _nyomtatoKeretbe(html) {
+    // 2.16.1: a HA mobilapp beágyazott böngészője (Android WebView / iOS WKWebView) nem nyomtat – ott a lapot a
+    // háttér rövid ideig tárolja, és aláírt címen a telefon böngészőjében nyílik meg (ott nyomtatható / PDF-be menthető).
+    if (window.externalApp || window.webkit?.messageHandlers?.externalBus) { this._nyomtatasBongeszoben(html); return; }
     this._nyomtatoKeret?.remove();
     const f = (this._nyomtatoKeret = document.createElement("iframe"));
     f.setAttribute("aria-hidden", "true");
@@ -3586,15 +3612,7 @@ ${mvm ? `<p class="kicsi fszkozos">Közös folyószámla: ${a.fiokok.length} tar
       ${tabla.outerHTML}
       <p class="lab">${this.shadowRoot.getElementById("fszmegj").innerHTML} Rezsikövető – tájékoztató jellegű kimutatás, a szolgáltató folyószámla-kivonatát nem helyettesíti.</p>
     </body></html>`;
-    this._nyomtatoKeret?.remove();
-    const fr = (this._nyomtatoKeret = document.createElement("iframe"));
-    fr.setAttribute("aria-hidden", "true");
-    Object.assign(fr.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
-    document.body.appendChild(fr);
-    fr.contentDocument.open();
-    fr.contentDocument.write(html);
-    fr.contentDocument.close();
-    setTimeout(() => { fr.contentWindow.focus(); fr.contentWindow.print(); }, 300);
+    this._nyomtatoKeretbe(html);
   }
 
   // Mobilon PDF-fájl: álló A4, a táblázat vászonra rajzolva, oldalanként JPEG-ként.
@@ -3709,15 +3727,7 @@ ${mvm ? `<p class="kicsi fszkozos">Közös folyószámla: ${a.fiokok.length} tar
       ${t.outerHTML}
       <p class="lab">A hónap a számla kelte szerint; az összeg a fizetendő (elszámolónál a korábbi számlák és a túlfizetés levonása után – mínusz: visszajár), így az összesen a ténylegesen kifizetett összeg. Narancs, „~”: várható, még nem érkezett számla (becslés). E = elszámoló számla, „2×” = több számla a hónapban. Rezsikövető – tájékoztató jellegű kimutatás.</p>
     </body></html>`;
-    this._nyomtatoKeret?.remove();
-    const f = (this._nyomtatoKeret = document.createElement("iframe"));
-    f.setAttribute("aria-hidden", "true");
-    Object.assign(f.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
-    document.body.appendChild(f);
-    f.contentDocument.open();
-    f.contentDocument.write(html);
-    f.contentDocument.close();
-    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, 300);
+    this._nyomtatoKeretbe(html);
   }
 
   async _dElemzesNyit(f, honap) {

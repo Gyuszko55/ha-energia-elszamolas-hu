@@ -1,5 +1,13 @@
 # Változások
 
+## Rezsikövető 2.16.1 – 2026-12-31
+
+- **Nyomtatás a HA mobilappból:** az app beépített böngészője nem nyomtat, így a nyomtató ikonok (Mátrix, éves
+  kimutatás, reklamáció, kimutatások) a telefonon hatástalanok voltak. Mostantól az appban a nyomtatási lap a
+  telefon böngészőjében nyílik meg (rövid ideig, 10 percig érvényes, aláírt címen – csak a nyomtató felhasználó
+  nyithatja meg), és ott a nyomtatási ablak magától feljön: nyomtatható vagy menthető PDF-be. Ha a böngésző nem
+  nyílik meg magától, egy „Megnyitás” link jelenik meg. Asztali böngészőben minden a régi.
+
 ## Rezsikövető 2.16.0 – 2026-12-31
 
 - **A Mátrixban a tételes fiókok is látszanak:** az előfizetések, biztosítások (tételes) fiókja eddig kimaradt az
