@@ -836,6 +836,10 @@ class Eredmeny:
     levelek: int = 0  # a szűrőnek megfelelő, most feldolgozott levelek
     latott: dict[str, str] = field(default_factory=dict)  # levél-kulcs → a feldolgozás napja (a régiek nélkül)
     mappak: list[str] = field(default_factory=list)
+    # 2.15.2: felismert számla, amely egyik kötött fiókhoz sem illik, de a háztartás egy még nem kötött fiókjához
+    # egyértelműen igen (pl. a Díjnet megszűnése után e-mailre váltó szolgáltató) – a HA-oldal beköti a fiókot, a levél
+    # nem kerül a „látott” levelek közé, a felzárkózó átnézés begyűjti. sid → {nev, forrasok, szamlak}
+    kotendo: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _ismert_a_mappaban(mappa: Path, sorszam: str | None, adat: bytes, nev: str) -> bool:
@@ -1154,11 +1158,15 @@ def atnez(
     auto: list[AutoFiok] | None = None,
     felado_terkep: dict[str, set[str]] | None = None,
     napok: int | None = None,
+    kotetlen: list[AutoFiok] | None = None,
+    mellozott: set[str] | None = None,
 ) -> Eredmeny:
     """Egy postafiók átnézése (végrehajtó szálon). `ismert`: a háztartás már ismert számla-sorszámai (bővül a most
     mentettekkel). `latott`: a korábban már feldolgozott levelek (kulcs → nap). `auto`: a tartalom szerint besorolt
     fiókok (a melléklet beolvasása dönt; a kézi szűrők – `szurok` – tartaléknak maradnak). `felado_terkep`: ismert
-    feladó-domain → szolgáltató-kulcsok. `napok`: a visszatekintés felülírása (felzárkózás). Hibánál EmailHiba."""
+    feladó-domain → szolgáltató-kulcsok. `napok`: a visszatekintés felülírása (felzárkózás). `kotetlen`: a háztartás
+    e postafiókhoz nem kötött fiókjai – egy egyik kötötthöz sem illő, de ezek egyikéhez egyértelműen illő számla
+    `Eredmeny.kotendo`-ba kerül (2.15.2). `mellozott`: a felderítés „Nem kell” csoportjai. Hibánál EmailHiba."""
     szurok = [s for s in szurok if s.feladok]
     auto = list(auto or [])
     napok = max(1, int(napok or pf.napok))
@@ -1178,7 +1186,8 @@ def atnez(
             auto_feladok = []
             feltetel = kereses(kezi_feladok, napok, ma, gm)
         ctx = _Kornyezet(pf=pf, szurok=szurok, ismert=ismert, er=er, ma=ma, auto=auto, felado_terkep=felado_terkep or {},
-                         auto_feladok=auto_feladok, szerkezet_kell=bool(auto) and not gm)
+                         auto_feladok=auto_feladok, szerkezet_kell=bool(auto) and not gm, kotetlen=list(kotetlen or []),
+                         mellozott=set(mellozott or ()))
         latott_most: set[str] = set()
         for mappa in er.mappak:
             typ, _ = imap.select(_idezett(mappa), readonly=True)
@@ -1213,6 +1222,8 @@ class _Kornyezet:
     felado_terkep: dict[str, set[str]]
     auto_feladok: list[str]
     szerkezet_kell: bool
+    kotetlen: list[AutoFiok] = field(default_factory=list)  # 2.15.2: a háztartás e postafiókhoz még nem kötött fiókjai
+    mellozott: set[str] = field(default_factory=set)  # 2.15.2: a felderítésben „Egyik sem / Nem kell” csoportok
     targy: str = ""  # az épp feldolgozott levél tárgya (rövidítve) – a nem besorolható levelek listájához
 
 
@@ -1315,6 +1326,7 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
         for e in szamla_elemek:
             csoportok.setdefault(Path(e["nev"]).stem.lower(), []).append(e)
         maradek = []
+        kotesre_var = False
         for csop in csoportok.values():
             jel = next((e["jel"] for e in csop if e["jel"]), None)
             if jel is None:
@@ -1322,12 +1334,25 @@ def _level(imap: Any, uid: bytes, ctx: _Kornyezet, latott_most: set[str]) -> Non
                 continue
             jeloltek_t, ok = tartalom_valasztas(jel, ctx.auto)
             fiok = egyertelmu(jeloltek_t, ok)
+            if fiok is None and not jeloltek_t and ctx.kotetlen and jel.csoport not in ctx.mellozott:
+                # 2.15.2: egyik kötött fiókhoz sem illik – a háztartás még nem kötött fiókjai közt keressük
+                k_jeloltek, k_ok = tartalom_valasztas(jel, ctx.kotetlen)
+                if (kf := egyertelmu(k_jeloltek, k_ok)) is not None:
+                    x = er.kotendo.setdefault(kf.sid, {"nev": kf.nev, "forrasok": [], "szamlak": 0})
+                    x["szamlak"] += 1
+                    if jel.forras not in x["forrasok"]:
+                        x["forrasok"].append(jel.forras)
+                    kotesre_var = True
+                    continue
+                jeloltek_t = k_jeloltek  # több illő (vagy más mérős) fiók: kérdés, „nem besorolható”
             if fiok is None:
                 if jeloltek_t:
                     ketes.extend(j.nev for j in jeloltek_t)
                 maradek.extend(csop)
                 continue
             _ment_elemek(fiok, csop, ctx, datum)
+        if kotesre_var:
+            return  # nem „látott”: a fiók bekötése után a felzárkózó átnézés begyűjti (a már mentett rész kimarad)
         if not maradek:
             er.latott[kulcs] = ma.isoformat()
             return

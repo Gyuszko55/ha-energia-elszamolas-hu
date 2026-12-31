@@ -1,5 +1,16 @@
 # Változások
 
+## Rezsikövető 2.15.2 – 2026-12-31
+
+- **Nem vész el az első e-mailes számla, ha a fiók még nincs a postafiókhoz kötve:** az óránkénti átnézés eddig a
+  felismert, de egyik bekötött fiókhoz sem illő számlát „nem számlának” vette, és a levelet véglegesen „látottnak”
+  jelölte – így pl. a Díjnet megszűnése után e-mailre váltó szolgáltató (MVM gáz, 2026. december) első számlája
+  nyom nélkül kimaradt, amíg valaki kézzel el nem indította a felderítést. Mostantól az átnézés a háztartás még
+  egyik postafiókhoz sem kötött fiókjai közt is keres: ha egy fiókhoz egyértelműen illik (mérő, ill. közmű és
+  szolgáltató szerint), a fiókot beköti a postafiókhoz (mint a felderítés: üzenet a panelen és értesítés), a levél nem
+  kerül a „látott” levelek közé, és a felzárkózó átnézés begyűjti a számlát. Ha több fiókhoz is illik, a levél a „nem
+  besorolható” listára kerül (újrapróbálva). A felderítésben „Nem kell / Egyik sem” válaszú csoportot nem köti be.
+
 ## Rezsikövető 2.15.1 – 2026-12-31
 
 - **Nincs hamis „várható ráfizetés” óra szerinti fióknál:** a panel „várható ráfizetés az elszámoláskor” figyelmeztetése

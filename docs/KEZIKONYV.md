@@ -1,6 +1,6 @@
 # Rezsikövető – telepítési és kezelési kézikönyv
 
-**Változat:** 2.15.1
+**Változat:** 2.15.2
 **Készítők:** Gyuszko55, Krissz55555
 
 > [!IMPORTANT]
@@ -1190,7 +1190,7 @@ Gombok a blokkban: **Átnézés most** (nem kell egy órát várni), **Keresés 
 
 A fiók beállításainál (Újrakonfigurálás → **E-mailes számlák** lépés) az **Automatikus besorolás a számla tartalma szerint** alapból be van kapcsolva. A **Haladó: kézi szűrők** részben megadható a feladó (cím vagy domain, vesszővel több is), a tárgyban szereplő szó, a mérő gyári száma és a felhasználási hely irányítószáma – automatikus besorolás nélkül ezek döntenek (így működött a 2.2.0b1), mellette tartaléknak maradnak (ha a tartalom nem dönt, a szűrő választ). A lakossági villanyszámlát az MVM Next küldi (`mvmee.hu`) akkor is, ha az elosztó MVM Démász, E.ON, OPUS TITÁSZ, ELMŰ vagy MVM Émász – ez és a Telekomé (`telekom.hu`) előtöltve.
 
-Ha a fióknak még nincs **számlamappája**, a Rezsikövető létrehoz egyet (`Szamlak/<a fiók neve>`), és onnan olvassa be a számlákat. A **Visszatekintés** (az e-mail fiók Haladó részében, alapból 45 nap) az óránkénti átnézésre vonatkozik; a keresés („Keresés újra”, új e-mail fiók) mindig az utolsó 180 napot nézi. Ha egy fiókot utólag kötsz egy postafiókhoz (a panel „Fiók létrehozása” gombjával, vagy a fiók beállításaiban), a Rezsikövető egyszer ennél a fióknál is visszanéz 180 napra, és begyűjti a már meglévő számlákat (2.4.10).
+Ha a fióknak még nincs **számlamappája**, a Rezsikövető létrehoz egyet (`Szamlak/<a fiók neve>`), és onnan olvassa be a számlákat. A **Visszatekintés** (az e-mail fiók Haladó részében, alapból 45 nap) az óránkénti átnézésre vonatkozik; a keresés („Keresés újra”, új e-mail fiók) mindig az utolsó 180 napot nézi. Ha egy fiókot utólag kötsz egy postafiókhoz (a panel „Fiók létrehozása” gombjával, vagy a fiók beállításaiban), a Rezsikövető egyszer ennél a fióknál is visszanéz 180 napra, és begyűjti a már meglévő számlákat (2.4.10). Ha egy még sehová nem kötött fióknak (pl. eddig a Díjnetről jött) e-mailben érkezik számlája, az óránkénti átnézés is felismeri: egyértelmű esetben magától beköti a fiókot a postafiókhoz, és begyűjti a számlát; ha több fiókhoz is illene, a levél a „nem besorolható” listára kerül (2.15.2).
 
 ---
 

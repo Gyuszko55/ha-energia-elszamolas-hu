@@ -211,13 +211,17 @@ def ismert_sorszamok(tarolo_adat: dict[str, Any]) -> set[str]:
 
 def _futtat(pf: es.Postafiok, fiokok: list[tuple[str, str, dict[str, Any]]], config_dir: Path, ismert: set[str],
             latott: dict[str, str], ma: date, auto: list[tuple[str, str, dict[str, Any], dict[str, Any], list[str]]] | None = None,
-            terkep: dict[str, set[str]] | None = None, napok: int | None = None) -> es.Eredmeny:
-    """Végrehajtó szálon: a fiókok szűrői (a mappák feloldása fájlrendszer-hívás) és a postafiók átnézése."""
+            terkep: dict[str, set[str]] | None = None, napok: int | None = None,
+            kotetlen: list[tuple[str, str, dict[str, Any], dict[str, Any], list[str]]] | None = None,
+            mellozott: set[str] | None = None) -> es.Eredmeny:
+    """Végrehajtó szálon: a fiókok szűrői (a mappák feloldása fájlrendszer-hívás) és a postafiók átnézése.
+    `kotetlen`: a háztartás e postafiókhoz nem kötött fiókjai (2.15.2: az ezekhez illő számla bekötést kér)."""
     szurok = [es.FiokSzuro.adatbol(sid, nev, data, config_dir) for sid, nev, data in fiokok]
     if not auto:  # csak kézi szűrős fiókok: a régi út, változatlanul
         return es.atnez(pf, szurok, ismert, latott, ma) if napok is None else es.atnez(pf, szurok, ismert, latott, ma, napok=napok)
     af = [es.AutoFiok.adatbol(sid, nev, data, tarolt, config_dir, feladok) for sid, nev, data, tarolt, feladok in auto]
-    return es.atnez(pf, szurok, ismert, latott, ma, auto=af, felado_terkep=terkep, napok=napok)
+    kf = [es.AutoFiok.adatbol(sid, nev, data, tarolt, config_dir, feladok) for sid, nev, data, tarolt, feladok in kotetlen or []]
+    return es.atnez(pf, szurok, ismert, latott, ma, auto=af, felado_terkep=terkep, napok=napok, kotetlen=kf, mellozott=mellozott)
 
 
 def _felderit(pf: es.Postafiok, ma: date, terkep: dict[str, set[str]],
@@ -289,6 +293,16 @@ class EmailFigyelo:
             info = self._fiok_info(sid, sub)
             ki.append((*info[:4], sorted({*info[4], *es.BIZTOSITO_FELADOK})))
         return ki
+
+    def kotetlen_fiokok(self, pf_sid: str) -> list[tuple[str, str, dict[str, Any], dict[str, Any], list[str]]]:
+        """2.15.2: a háztartás egyik postafiókjához sem kötött, nem tételes, nem lezárt fiókjai – ha egy felismert
+        számla egyik kötötthöz sem illik, ezek közt keressük (pl. Díjnetről e-mailre váltó szolgáltató). A másik
+        postafiókhoz kötött fiók kimarad: annak a számlái már onnan jönnek."""
+        kotott = self.kotott_fiokok(pf_sid)
+        tarolt = self.koord.tarolo.adat.get("fiokok", {})
+        return [self._fiok_info(sid, sub) for sid, sub in self.koord.fiokok().items()
+                if sid not in kotott and not sub.data.get(CONF_EMAIL_POSTAFIOKOK) and not tetelekbol(dict(sub.data))
+                and not (tarolt.get(sid) or {}).get("megszunt")]
 
     def _biztositoi_fiokok(self) -> dict[str, Any]:
         """2.14.0: a tételekkel bíró „Előfizetések és biztosítások” fiókok – a háztartás minden postafiókjához kötöttnek
@@ -425,6 +439,9 @@ class EmailFigyelo:
                     self._hiba(sid, sub, es.EmailHiba(f"{type(err).__name__}: {err}"))
                     ki[sid] = {"nev": sub.title, "hiba": str(err)}
             await self.koord.tarolo.ment()
+        for sid, x in ki.items():
+            if x.get("kotendo") and await self._bekot(sid, x["kotendo"]):
+                return ki  # fiókot kötött be: az otthon újratöltődik, a felzárkózó átnézés ott fut
         if uj_fajl:
             await self.koord.async_request_refresh()  # a számlamappák feldolgozása (jóváhagyásra váró számlák)
         return ki
@@ -445,6 +462,8 @@ class EmailFigyelo:
                 if not ki.get("hiba"):  # sikeres átnézés: ezek a kötések felzárkóztak
                     self.allapot(sid)["felzarkozott"] = sorted(kotott)
                 await self.koord.tarolo.ment()
+        if ki.get("kotendo") and await self._bekot(sid, ki["kotendo"]):
+            return ki
         if ki.get("mentett"):
             await self.koord.async_request_refresh()
         return ki
@@ -466,9 +485,10 @@ class EmailFigyelo:
         try:
             pf = await aktualis_postafiok(self.hass, self.entry, sid, sub)
             if auto:
+                mellozott = set((self.koord.tarolo.adat.get("email_felderites") or {}).get("mellozott") or [])
                 er: es.Eredmeny = await self.hass.async_add_executor_job(
                     _futtat, pf, fiokok, Path(self.hass.config.config_dir), ismert, latott, dt_util.now().date(),
-                    auto, felado_terkep(self.koord.tar), napok)
+                    auto, felado_terkep(self.koord.tar), napok, self.kotetlen_fiokok(sid), mellozott)
             elif napok is not None:
                 er = await self.hass.async_add_executor_job(
                     _futtat, pf, fiokok, Path(self.hass.config.config_dir), ismert, latott, dt_util.now().date(), None, None, napok)
@@ -504,8 +524,35 @@ class EmailFigyelo:
         if er.mentett or er.nem_besorolhato:
             _LOGGER.info("%s: %d számla-fájl mentve, %d ismert kihagyva, %d nem besorolható levél", sub.title,
                          len(er.mentett), er.kihagyva, len(er.nem_besorolhato))
+        if er.kotendo:
+            _LOGGER.info("%s: %d fiók számlái mostantól e-mailből jönnek (bekötés)", sub.title, len(er.kotendo))
         return {"nev": sub.title, "mentett": len(er.mentett), "rogzitett": len(rogzitett), "kihagyva": er.kihagyva,
-                "nem_besorolhato": len(er.nem_besorolhato)}
+                "nem_besorolhato": len(er.nem_besorolhato), "kotendo": er.kotendo}
+
+    async def _bekot(self, pf_sid: str, kotendo: dict[str, dict[str, Any]]) -> bool:
+        """2.15.2: az átnézésben talált, még nem kötött fiókok bekötése (mint a felderítésnél): üzenet, értesítés,
+        felzárkózó átnézés a következő indulásra; utolsó lépésként a fiókok frissítése (az otthon újratöltődik).
+        True: volt mit bekötni."""
+        fiok_subs = self.koord.fiokok()
+        frissit = {fsid: self._bekapcsolt_adat(fsid, fiok_subs[fsid], pf_sid) for fsid in kotendo if fsid in fiok_subs}
+        if not frissit:
+            return False
+        sorok = []
+        for fsid, x in kotendo.items():
+            if fsid not in frissit:
+                continue
+            for forras in x["forrasok"] or [None]:
+                szoveg = f"{es.FORRAS_ALANY.get(forras, 'A számlák')} mostantól e-mailből jönnek {fiokhoz(x['nev'])}."
+                self._uzenet(szoveg)
+                sorok.append(szoveg)
+        self.allapot(pf_sid)["felzarkozas_kell"] = True
+        await self.koord.tarolo.ment()
+        persistent_notification.async_create(
+            self.hass, "\n".join(f"- {x}" for x in sorok),
+            title=f"Rezsikövető – {self.entry.title}: számlák e-mailből", notification_id=f"{DOMAIN}_felderites_{self.entry.entry_id}")
+        for fsid, data in frissit.items():
+            self.hass.config_entries.async_update_subentry(self.entry, fiok_subs[fsid], data=data)
+        return True
 
     # ------------------------------------------------------------------ felderítés és besorolás
 
