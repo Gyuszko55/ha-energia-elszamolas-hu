@@ -50,7 +50,7 @@ def test_tetel_fiok_panel_adata():
     d = panel._tetel_fiok_adat(k, "F", subs["F"], k.data["F"], tarolt, "DEV1")
     assert d["teteles"] and d["fix_dij"] and d["hiba"] is None and d["device_id"] == "DEV1"
     assert d["tipus"]["osszeg"] == "tetelek" and d["kategoria"] == "egyeb"
-    assert [t["nev"] for t in d["tetelek"]] == ["Mobil", "Streaming"] and all(t["sid"] for t in d["tetelek"])
+    assert [t["nev"] for t in d["tetelek"]] == ["Streaming", "Mobil"] and all(t["sid"] for t in d["tetelek"])
     assert d["havi_dij"] == 5990 and d["eves_dij"] == 12 * 5990
     assert d["esedekes"]["e_havi_osszesen"] == 5990 and d["esedekes"]["kovetkezo_datum"] == "2026-12-28"
     assert [x["sorszam"] for x in d["szamlak"]] == ["T-m1-2026-12", "T-s1-2026-12"]

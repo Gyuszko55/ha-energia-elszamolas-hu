@@ -405,6 +405,11 @@ class RezsiKoordinator(DataUpdateCoordinator[dict[str, FiokAllapot]]):
         """A fiók tételei az elofizetes modul bemeneteként: {**adat, nev, sid}."""
         return [{**s.data, "nev": s.title, "sid": sid} for sid, s in self.tetel_bejegyzesek(fiok_sid).items()]
 
+    def tetelek_honapja(self, sid: str, honap: str, ma: date) -> list[dict[str, Any]]:
+        """2.17.0: a tételes fiók tételei egy másik hónapra (ÉÉÉÉ-HH) – az összesítés hónaplapozásához."""
+        return elofizetes.tetel_lista(self.tetel_adatok(sid), self._fizetes_nyers(sid), ma, self._arf(),
+                                      self.tarolo.fiok(sid).get("szamlak") or {}, date.fromisoformat(f"{honap}-01"))
+
     def _arfolyamok(self) -> Any:
         """2.13.0: az integráció szintű MNB-árfolyamtár (arfolyam.Arfolyamok), ha betöltődött."""
         hass = getattr(self, "hass", None)

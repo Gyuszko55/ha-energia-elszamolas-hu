@@ -49,9 +49,9 @@ def test_fiok_tetelek_havi_es_eves_dij():
     k, sub, a = _koord()
     f = O._fiok("F", sub, a, None, O.targyho(k, "F", a, MA.date()))
     assert f["kategoria"] == "egyeb" and "eddig_ft" not in f
-    assert [t["nev"] for t in f["tetelek"]] == ["Lakásbiztosítás", "Mobil", "Streaming"]
+    assert [t["nev"] for t in f["tetelek"]] == ["Streaming", "Mobil", "Lakásbiztosítás"]
     assert all("sid" not in t for t in f["tetelek"])
-    lb = f["tetelek"][0]
+    lb = f["tetelek"][-1]
     assert lb["kulcs"] == "l1" and lb["e_havi"] is False and lb["kovetkezo_datum"] == "2027-03-15" and lb["havi_ft"] == 4333
     assert f["havi_dij_ft"] == 4490 + 1500 + 4333 and f["eves_dij_ft"] == 12 * 5990 + 52000
     assert f["kovetkezo_szamla"] == {"datum": "2026-12-28", "osszeg_ft": 1500}

@@ -745,7 +745,11 @@ def ws_szamla_kimutatas(hass: HomeAssistant, connection: websocket_api.ActiveCon
         fiz_ = koord.fizetes_allapotok(sid)
         szolg = sub.data.get("szolgaltato")
         try:
-            varhato = varhato_szamlak(_fiok_adat(hass, koord, sid, sub), tarolt.get("szamlak") or {}, dt_util.now().date())
+            varhato = varhato_szamlak(_fiok_adat(hass, koord, sid, sub), tarolt.get("szamlak") or {}, dt_util.now().date(),
+                                      utalas_nap=sub.data.get("utalas_nap") or None)
+            for v in varhato:
+                if v["osszeg"] < 0 and not tarolt.get("megszunt"):
+                    v["penztar_osszeg"] = 0  # 2.17.0: a várható mínuszos (nem lezáró) számla sem számít
         except Exception:  # noqa: BLE001 – a várható számlák hiánya ne vigye el a kimutatást
             _LOGGER.exception("%s: várható számlák nem számolhatók", sub.title)
             varhato = []
@@ -761,7 +765,9 @@ def ws_szamla_kimutatas(hass: HomeAssistant, connection: websocket_api.ActiveCon
                                                                "egyeb_tetelek", "folyoszamla", "hatarido")},
                   "fizetes": fiz_.get(k),
                   # 2.14.0: a pénztári hónap (a kifizetés hónapja) és a jellege – a táblázat ez szerint csoportosít
-                  **dict(zip(("penztar_ho", "penztar_jelleg"), penztar.besorolas(x, fiz_.get(k), ma)))}
+                  # 2.17.0: penztar_osszeg – ennyivel számít a hónapjában (a mínuszos, nem lezáró számla 0)
+                  **(lambda b: {"penztar_ho": b[0], "penztar_jelleg": b[1], "penztar_osszeg": penztar.havi_osszeg(x, fiz_.get(k), b[1])})(
+                      penztar.besorolas(x, fiz_.get(k), ma, tarolt.get("megszunt")))}
                  for k, x in (tarolt.get("szamlak") or {}).items() if x.get("kelte")),
                 key=lambda y: y["kelte"],
             ),

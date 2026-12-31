@@ -47,7 +47,8 @@ def _haz(fiokok, eid="A", title="Otthon"):
     for sid, (_t, d) in fiokok.items():
         a = _fiok_allapot(1735, 3074)
         # 2.14.0: a havi „esedekes” pénztárkönyv szerint – számla nélkül a még nem érkezett (várható) rész számít
-        a.esedekes = dict(a.esedekes, e_havi_osszesen=d.get("_havi", 0), e_havi_varhato=d.get("_havi", 0))
+        a.esedekes = dict(a.esedekes, e_havi_osszesen=d.get("_havi", 0), e_havi_varhato=d.get("_havi", 0),
+                          kovetkezo_datum=date.today())  # 2.17.0: az e havi várható számla napja
         data[sid] = a
     koord = SimpleNamespace(data=data, fiokok=lambda: subs, dijnet_kesz=True)
     return SimpleNamespace(entry_id=eid, title=title, state=None, runtime_data=koord)

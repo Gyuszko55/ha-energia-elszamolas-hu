@@ -16,8 +16,12 @@ from statistics import median
 from typing import Any
 
 try:
+    from .elofizetes import kovetkezo
+    from .fizetes import utemezett_nap
     from .szamlak import sztornozott_kulcsok
 except ImportError:  # tesztek: a csomag HA nélkül, közvetlenül
+    from elofizetes import kovetkezo
+    from fizetes import utemezett_nap
     from szamlak import sztornozott_kulcsok
 
 HORIZONT_NAP = 62  # ennyi napon belül várható számlák (a későbbiek még nem „ki nem számlázott fogyasztás”)
@@ -41,9 +45,28 @@ def szamla_keses(szamlak: dict[str, dict[str, Any]]) -> int:
     return int(median(k)) if k else ALAP_KESES
 
 
+def fizetesi_ido(szamlak: dict[str, dict[str, Any]]) -> int:
+    """2.17.0: hány nappal a kelte után szokott lejárni a számla (a fiók legutóbbi számlái szerint); adat nélkül 0."""
+    k = [
+        (_d(x["hatarido"]) - _d(x["kelte"])).days
+        for x in sorted(szamlak.values(), key=lambda y: y.get("kelte") or "")[-8:]
+        if x.get("hatarido") and x.get("kelte") and x.get("tipus") != "storno"
+    ]
+    k = [x for x in k if 0 <= x <= 60]
+    return int(median(k)) if k else 0
+
+
+def varhato_hatarido(kelte: date, szamlak: dict[str, dict[str, Any]], ma: date, utalas_nap: int | None = None) -> date:
+    """2.17.0: a még nem érkezett számla várható fizetési határideje (állandó átutalásnál az átutalás napja). Ha már
+    elmúlt (késő számla): ma – a mostani hónapban várjuk, mint a lejártat."""
+    nap = utemezett_nap(kelte, int(utalas_nap)) if utalas_nap else kelte + timedelta(days=fizetesi_ido(szamlak))
+    return max(nap, ma)
+
+
 def varhato_szamlak(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], ma: date,
-                    horizont: int = HORIZONT_NAP) -> list[dict[str, Any]]:
-    """A fiók még nem érkezett számlái: [{kelte, honap, tol, ig, osszeg, forras}] (dátumok ISO-szövegként)."""
+                    horizont: int = HORIZONT_NAP, utalas_nap: int | None = None) -> list[dict[str, Any]]:
+    """A fiók még nem érkezett számlái: [{kelte, hatarido, honap, tol, ig, osszeg, forras}] (dátumok ISO-szövegként).
+    honap: a várható fizetési határidő hónapja (2.17.0; addig a várható kelte hónapja volt)."""
     if not f.get("idoszak") and not f.get("esedekes") and not f.get("uton_szamlak"):
         return []
     keses = timedelta(days=szamla_keses(szamlak))
@@ -55,15 +78,30 @@ def varhato_szamlak(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], ma: d
     def tesz(kelte: date | None, tol: Any, ig: Any, osszeg: Any, forras: str, kezdet: Any = None) -> None:
         if kelte is None or osszeg is None:
             return
+        hatarido = varhato_hatarido(kelte, szamlak, ma, utalas_nap)
         kelte = max(kelte, ma)  # elmaradt számla: még várjuk, a mostani hónapban
         if kelte > ma + timedelta(days=horizont):
             return
-        out.append({"kelte": kelte.isoformat(), "honap": kelte.isoformat()[:7], "tol": _d(tol).isoformat() if tol else None,
+        out.append({"kelte": kelte.isoformat(), "hatarido": hatarido.isoformat(), "honap": hatarido.isoformat()[:7], "tol": _d(tol).isoformat() if tol else None,
                     "ig": _d(ig).isoformat() if ig else None, "osszeg": int(osszeg), "forras": forras, **({"kezdet": kezdet} if kezdet else {})})
 
     # Lezárt időszak, amelyre még nem jött számla (mért fiók).
     for x in f.get("uton_szamlak") or []:
         tesz(_d(x["ig"]) + keses, x["tol"], x["ig"], x["osszeg"], "meres", x.get("kezdet"))
+
+    if f.get("teteles"):
+        # Előfizetéses fiók (2.17.0): minden tétel következő díja – az e haviakról már van számla. Addig csak a
+        # legkorábbi esedékesség díja szerepelt.
+        ho_vege = (ma.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        for t in f.get("tetelek") or []:
+            k = _d(t.get("kovetkezo_datum"))
+            if k and k <= ho_vege:
+                k = kovetkezo(t, ho_vege)
+            n = len(out)
+            tesz(k, None, None, t.get("osszeg_ft"), "fix")
+            if len(out) > n:
+                out[-1]["nev"] = t.get("nev") or ""
+        return sorted(out, key=lambda x: (x["kelte"], x["nev"]))
 
     es = f.get("esedekes") or {}
     sz = f.get("szamlazasi") or {}

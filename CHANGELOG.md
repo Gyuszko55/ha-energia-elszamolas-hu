@@ -1,5 +1,28 @@
 # Változások
 
+## Rezsikövető 2.17.0 – 2026-12-31
+
+- **Havi összegek a tényleges kifizetés szerint, pontosabban** (Ebben a hónapban fizetendő, számlakimutatás,
+  `hu_rezsi.osszesites`):
+  - a kifizetett számla a kifizetés hónapjában áll (eddig is);
+  - a még kifizetetlen számla a **fizetési határidő hónapjában** – a decemberben érkezett, januári határidejű számla
+    januári (eddig a mostani hónapban állt). Ami e hónapban jár le, dőlt narancs betűvel látszik; a lejárt számla a
+    mostani hónapban marad, amíg ki nem fizetik;
+  - a **mínuszos számla összege nem számít bele** (eddig a számlakimutatás levonta). Kivétel a lezárt (megszüntetett)
+    fiók végszámlája: az valódi visszatérítés, mínuszként szerepel;
+  - az utóbb sztornózott, de korábban ténylegesen kifizetett számla a kifizetés hónapjában szerepel.
+- A **még meg nem érkezett (várható) számla** is a várható fizetési határidő hónapjában áll (eddig a várható kelte
+  hónapjában). A határidőt a fiók korábbi számlái adják; adat híján a kelte hónapja marad. A várható mínuszos
+  elszámoló sem számít a havi összegbe.
+- A számlakimutatásban a következő hónapra eső, már megérkezett számlák is látszanak; ugyanígy a CSV-ben és a PDF-ben.
+- **Előfizetések és biztosítások:** a tételek az ütemezés szerinti dátum sorrendjében állnak (eddig név szerint): elöl az
+  e havi esedékességek, utánuk a többi a következő esedékessége szerint – a panelen, a szenzorokban és a Ház és rezsi
+  kártyán is.
+- **Hónaplapozás az előfizetéseknél:** a `hu_rezsi.osszesites` a kért hónap tételeit adja (melyik esedékes, mennyi,
+  fizetve-e), így a Ház és rezsi kártyán lapozáskor ezek is a kiválasztott hónapra szólnak (eddig a mostanin maradtak).
+- **Az előfizetések várható összege** a következő hónapban minden tételt tartalmaz (eddig csak a legkorábbit).
+- A folyószámla és az egyenleg számítása nem változott (a mínuszos számla ott továbbra is jóváírás).
+
 ## Rezsikövető 2.16.2 – 2026-12-31
 
 - **A Mátrix telefonról is fekvő A4-ben:** a telefonon a nyomtatási lap álló tájolással jött ki. Mostantól telefonon és

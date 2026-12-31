@@ -32,13 +32,14 @@ def test_novemberi_szamla_decemberben_fizetve_decemberi():
     assert P.besorolas(sz, a, MA)[0] == "2026-12"
 
 
-def test_kifizetetlen_a_mostani_honapban_akarmikor_jar_le():
+def test_kifizetetlen_a_hatarido_honapjaban_lejartan_a_mostaniban():
     sz = _sz("2026-12-08", 5000, "2027-01-08")
-    assert P.besorolas(sz, _al("A", sz), MA) == ("2026-12", "nyitott")
+    assert P.besorolas(sz, _al("A", sz), MA) == ("2027-01", "nyitott")
+    e_havi = _sz("2026-12-08", 5000, "2026-12-31")
+    assert P.besorolas(e_havi, _al("E", e_havi), MA) == ("2026-12", "nyitott")
     lejart = _sz("2026-11-02", 7000, "2026-11-20")
     a = _al("B", lejart)
     assert a["lejart"] and P.besorolas(lejart, a, MA) == ("2026-12", "nyitott")
-    # januárban a decemberben ki nem fizetett számla januárban fizetendő
     assert P.besorolas(sz, _al("A", sz, ma=date(2027, 1, 3)), date(2027, 1, 3)) == ("2027-01", "nyitott")
 
 
@@ -72,7 +73,8 @@ def test_honap_osszesites():
         "fiz_dec": _sz("2026-12-08", 61200, "2027-01-02"),       # decemberben kifizetve
         "fiz_nov": _sz("2026-11-08", 80000, "2026-12-02"),       # novemberi számla, decemberben kifizetve
         "regi_nov": _sz("2026-11-02", 70000, "2026-11-20"),      # novemberben kifizetve – nem decemberi
-        "nyitott": _sz("2026-12-14", 9800, "2027-01-14"),       # kifizetetlen
+        "nyitott": _sz("2026-12-14", 9800, "2026-12-31"),       # kifizetetlen, e havi határidő
+        "jovo": _sz("2026-12-28", 11000, "2027-01-14"),          # kifizetetlen, januári határidő – nem decemberi
         "storno": _sz("2026-12-15", 1000, tipus="storno"),
     }
     kezi = {"fiz_dec": {"fizetve": True, "datum": "2026-12-30"}, "fiz_nov": {"fizetve": True, "datum": "2026-12-01"},
@@ -96,7 +98,7 @@ def test_haztartas_reszek_penztar_szerint():
     from types import SimpleNamespace
     from custom_components.hu_rezsi import osszesites
 
-    szamlak = {"A": _sz("2026-12-08", 5000, "2027-01-02"), "B": _sz("2026-11-08", 3000, "2026-12-02")}
+    szamlak = {"A": _sz("2026-12-08", 5000, "2026-12-31"), "B": _sz("2026-11-08", 3000, "2026-12-02")}
     tarolt = {"szamlak": szamlak, "fizetesek": {"B": {"fizetve": True, "datum": "2026-12-01"}}}
     a = SimpleNamespace(esedekes={"e_havi_osszesen": 5000, "e_havi_varhato": 0}, uton_szamlak=None, nyitott=None)
     koord = SimpleNamespace(

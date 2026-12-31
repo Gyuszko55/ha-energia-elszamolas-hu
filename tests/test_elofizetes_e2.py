@@ -83,7 +83,7 @@ def test_tetel_fiok_allapota():
     assert a.szamla_stat["eves_osszeg"] == 4490 and a.szamla_stat["eves_db"] == 1, "a még el nem esett (dec. 28.) nem számít"
     assert a.utolso_szamla["sorszam"] == "T-s1-2026-12"
     assert a.utem["szolgaltato"] == "Minta Biztosító Zrt., Példa Média Kft."
-    assert [t["nev"] for t in a.tetelek] == ["Lakásbiztosítás", "Mobil", "Streaming"]
+    assert [t["nev"] for t in a.tetelek] == ["Streaming", "Mobil", "Lakásbiztosítás"]
     assert not k._tetel_fiok("F", k.fiokok()["F"], tarolok["F"], MA)[1], "második kör: nincs változás"
 
 

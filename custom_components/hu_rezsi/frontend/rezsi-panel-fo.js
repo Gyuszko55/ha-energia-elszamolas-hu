@@ -727,7 +727,7 @@ class HuRezsiPanel extends HTMLElement {
         ${this._hass?.user?.is_admin ? `<button class="ikongomb szenzorgomb" data-szenzorok="${h.entry_id}" title="Szenzorok hozzárendelése" aria-label="Szenzorok – ${esc(h.nev)}"><ha-icon icon="mdi:link-variant"></ha-icon></button>` : ""}
         <div class="hnev">${esc(h.nev)}</div>
         <div class="nagyszamok">
-          <div><div class="cimke">Ebben a hónapban fizetendő ${info("Pénztárkönyv szerint: egy számla abba a hónapba tartozik, amikor kifizetted – nem a kiállítás és nem a határidő hónapjába. Az összeg: az ebben a hónapban már kifizetett számlák, a még kifizetetlen számlák (akármikor jár le a határidejük) és az ebben a hónapban még várható, meg nem érkezett számlák. A határidő azt mutatja, nem késik-e a fizetés.")}</div><div class="nagy">${ft(h.osszesen.esedekes)}</div>${(() => {
+          <div><div class="cimke">Ebben a hónapban fizetendő ${info("Pénztárkönyv szerint: egy számla abba a hónapba tartozik, amikor kifizetted. Az összeg: az ebben a hónapban már kifizetett számlák, az ebben a hónapban lejáró (vagy már lejárt), még kifizetetlen számlák és az ebben a hónapban még várható, meg nem érkezett számlák. A következő hónapban lejáró, kifizetetlen számla a következő hónapé. A mínuszos számla nem számít bele, csak ha lezárt fiók végszámlája.")}</div><div class="nagy">${ft(h.osszesen.esedekes)}</div>${(() => {
             const ff = h.fiokok.filter((f) => !nemRezsi(f));
             const sum = (k) => ff.reduce((t, f) => t + (f.penztar?.[k] || 0), 0);
             const r = [], kf = sum("kifizetett_ft"), ny = sum("nyitott_ft"), b = sum("nem_szamlazott_ft");
@@ -1562,8 +1562,8 @@ class HuRezsiPanel extends HTMLElement {
       const mi = (x) => (f.teteles ? esc(tnev(x) || x.sorszam) : `${nap(x.kelte)}-i ${eloiras(f) ? "előírás" : "számla"}`);
       const kifizetett = p.kifizetett.map((x) => `${mi(x)}: ${ft(x.osszeg)} (kifizetve${x.datum ? ` ${nap(x.datum)}` : ""})`);
       const nyitott = p.nyitott.map((x) => `<span class="${x.lejart ? "figyszoveg" : "esedekesmajd"}">${mi(x)}: ${ft(x.osszeg)} (${x.lejart ? "lejárt" : "kifizetetlen"}${x.hatarido ? `, határidő ${nap(x.hatarido)}` : ""})</span>`);
-      const varhato = e.e_havi_varhato > 0 ? [`<span class="esedekesmajd">${nap(e.kovetkezo_datum)} körül kb. ${ft(e.e_havi_varhato)}${e.elmaradt ? " – késik" : ""}</span>`] : [];
-      const uton = (f.uton_szamlak || []).map((x) => `<span class="esedekesmajd">${nap(x.kezdet || x.tol)} – ${nap(x.ig)}: ${x.levonva && !x.osszeg ? "nincs fizetendő (túlfizetésből)" : `kb. ${ft(x.osszeg)}`} (még nem érkezett)</span>`);
+      const varhato = (p.varhato_ft ?? e.e_havi_varhato) > 0 ? [`<span class="esedekesmajd">${nap(e.kovetkezo_datum)} körül kb. ${ft(e.e_havi_varhato)}${e.elmaradt ? " – késik" : ""}</span>`] : [];
+      const uton = (f.uton_szamlak || []).filter((x) => !p.uton || p.uton.includes(String(x.ig).slice(0, 10))).map((x) => `<span class="esedekesmajd">${nap(x.kezdet || x.tol)} – ${nap(x.ig)}: ${x.levonva && !x.osszeg ? "nincs fizetendő (túlfizetésből)" : `kb. ${ft(x.osszeg)}`} (még nem érkezett)</span>`);
       return `<li><b>${esc(f.nev)}</b>: ${[...kifizetett, ...nyitott, ...varhato, ...uton].join(", ")}</li>`;
     });
     return sorok.length ? `<ul class="esedekes">${sorok.join("")}</ul>` : "";
@@ -3022,7 +3022,7 @@ class HuRezsiPanel extends HTMLElement {
     const a = g.adat;
     el("kimutcim").textContent = `${a.nev} – számlák kimutatása`;
     const HONAPNEV = ["január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december"];
-    // 2.14.0: pénztárkönyv szerint – a számla a kifizetés hónapjában (kifizetetlen: a mostani hónapban)
+    // 2.14.0: pénztárkönyv szerint – a számla a kifizetés hónapjában (kifizetetlen: a határidő hónapjában, lejártan a mostaniban)
     const hoja = (x) => x.penztar_ho || x.kelte.slice(0, 7);
     const evek = [...new Set(a.fiokok.flatMap((f) => f.szamlak.map((x) => hoja(x).slice(0, 4))))].sort().reverse();
     if (!g.ev) g.ev = "utolso12";
@@ -3032,7 +3032,8 @@ class HuRezsiPanel extends HTMLElement {
     let honapok;
     const most = new Date().toISOString().slice(0, 7);
     // Várható (még nem érkezett) számlák hónapjai – a jövő hónapok csak ezekért jelennek meg.
-    const vHonapok = [...new Set(a.fiokok.flatMap((f) => (f.varhato || []).map((v) => v.honap)))];
+    // 2.17.0: és azokért a beérkezett, kifizetetlen számlákért, amelyek határideje a következő hónapban van.
+    const vHonapok = [...new Set(a.fiokok.flatMap((f) => [...(f.varhato || []).map((v) => v.honap), ...f.szamlak.map(hoja).filter((h) => h > most)]))];
     if (g.ev === "utolso12") {
       const m = new Date(); honapok = vHonapok.filter((h) => h > most).sort().reverse();
       for (let i = 0; i < 12; i++) { const x = new Date(m.getFullYear(), m.getMonth() - i, 1); honapok.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`); }
@@ -3056,7 +3057,8 @@ class HuRezsiPanel extends HTMLElement {
     const ertek = (x) => {
       // Mindig a fizetendő: az elszámoló számlaértéke a korábbi (havi) számlákat is magában foglalja, összeadva kétszer
       // számolna; a fizetendők összege a ténylegesen kifizetett összeg. A számlaérték csak a cella részleteiben áll.
-      const v = x.osszeg;
+      // 2.17.0: a mínuszos számla nem számít (kivéve a lezárt fiók végszámláját) – a háttér adja (penztar_osszeg).
+      const v = x.penztar_osszeg ?? x.osszeg;
       return v == null || x.tipus === "storno" ? 0 : Number(v);
     };
     const cella = {};
@@ -3069,12 +3071,16 @@ class HuRezsiPanel extends HTMLElement {
       const k = `${f.sid}|${v.honap}`;
       (vcella[k] = vcella[k] || []).push(v);
     }
-    const vOsszeg = (l) => l.reduce((t, v) => t + v.osszeg, 0);
+    const vOsszeg = (l) => l.reduce((t, v) => t + (v.penztar_osszeg ?? v.osszeg), 0);
     const fmt = (v) => (v === 0 ? "0 Ft" : ft(Math.round(v)));
     const vfmt = (v) => `~${fmt(v)}`;
+    const nyit = (l) => l.filter((x) => x.penztar_jelleg === "nyitott");
+    // Kifizetetlen számla: dőlt narancs; ha a cellában kifizetett is van, alatta a kifizetetlen rész.
+    const cellaOsztaly = (l) => (l.length && nyit(l).length === l.length ? " kmvarh" : "");
+    const nyitResz = (l) => (nyit(l).length && nyit(l).length < l.length ? `<div class="kmvarh kmresz">ebből ${fmt(nyit(l).reduce((t, x) => t + ertek(x), 0))}</div>` : "");
     const jel = (lista) => (lista.some((x) => x.tipus === "elszamolo" || x.tipus === "vegszamla") ? `<span class="kmjel" title="elszámoló számla">E</span>` : "")
       + (lista.some((x) => x.penztar_jelleg === "nyitott")
-        ? `<span class="kmnyit" title="nincs kifizetve – ebben a hónapban fizetendő">!</span>` : "");
+        ? `<span class="kmnyit" title="${lista.some((x) => x.fizetes?.lejart) ? "nincs kifizetve – lejárt" : "nincs kifizetve"}">!</span>` : "");
     const oszlopOssz = {}, vOszlop = {}; let mindOssz = 0, vMind = 0;
     const varhSor = (h, cim = "várható – még nem érkezett") => {
       if (!fiokok.some((f) => vcella[`${f.sid}|${h}`])) return "";
@@ -3084,13 +3090,13 @@ class HuRezsiPanel extends HTMLElement {
         if (!l) return `<td class="ures"></td>`;
         const v = vOsszeg(l), k = `v|${f.sid}|${h}`;
         ossz += v; vOszlop[f.sid] = (vOszlop[f.sid] || 0) + v;
-        return `<td data-cella="${k}" class="kmvarh${g.cella === k ? " aktiv" : ""}" title="${esc(l.map((x) => `várható ${x.kelte} · ${FORRAS_NEV[x.forras] || x.forras} · ${fmt(x.osszeg)}`).join("\n"))}">${vfmt(v)}${l.length > 1 ? `<span class="kmdb">${l.length}×</span>` : ""}</td>`;
+        return `<td data-cella="${k}" class="kmvarh${g.cella === k ? " aktiv" : ""}" title="${esc(l.map((x) => `várható ${x.kelte}${x.nev ? ` · ${x.nev}` : ""} · ${FORRAS_NEV[x.forras] || x.forras} · ${fmt(x.osszeg)}`).join("\n"))}">${vfmt(v)}${l.length > 1 ? `<span class="kmdb">${l.length}×</span>` : ""}</td>`;
       });
       vMind += ossz;
       return `<tr class="kmvarhsor"><th scope="row">${cim}</th>${tdk.join("")}<td class="osszcella kmvarh">${vfmt(ossz)}</td></tr>`;
     };
     const sorok = honapok.map((h) => {
-      if (h > most) {
+      if (h > most && !fiokok.some((f) => cella[`${f.sid}|${h}`])) {
         const [y, m] = h.split("-");
         return varhSor(h, `${y}. ${HONAPNEV[+m - 1]} – várható`);
       }
@@ -3102,7 +3108,7 @@ class HuRezsiPanel extends HTMLElement {
         const v = lista.reduce((t, x) => t + ertek(x), 0);
         sorOssz += v; oszlopOssz[f.sid] = (oszlopOssz[f.sid] || 0) + v;
         const k = `${f.sid}|${h}`;
-        return `<td data-cella="${k}" class="${v < 0 ? "minuszft" : ""}${g.cella === k ? " aktiv" : ""}" title="${esc(lista.map((x) => `${x.tag ? `${x.tag} · ` : ""}${x.sorszam} · kelte ${x.kelte}${x.fizetes?.fizetve && x.fizetes?.datum ? ` · kifizetve ${x.fizetes.datum}` : x.penztar_jelleg === "nyitott" ? " · kifizetetlen" : ""} · ${fmt(ertek(x))}`).join("\n"))}">${fmt(v)}${lista.length > 1 ? `<span class="kmdb">${lista.length}×</span>` : ""}${jel(lista)}</td>`;
+        return `<td data-cella="${k}" class="${v < 0 ? "minuszft" : ""}${cellaOsztaly(lista)}${g.cella === k ? " aktiv" : ""}" title="${esc(lista.map((x) => `${x.tag ? `${x.tag} · ` : ""}${x.sorszam} · kelte ${x.kelte}${x.fizetes?.fizetve && x.fizetes?.datum ? ` · kifizetve ${x.fizetes.datum}` : x.penztar_jelleg === "nyitott" ? " · kifizetetlen" : ""} · ${fmt(ertek(x))}`).join("\n"))}">${fmt(v)}${lista.length > 1 ? `<span class="kmdb">${lista.length}×</span>` : ""}${jel(lista)}${nyitResz(lista)}</td>`;
       });
       mindOssz += sorOssz;
       const [y, m] = h.split("-");
@@ -3122,10 +3128,10 @@ class HuRezsiPanel extends HTMLElement {
     for (const h of honapok) {
       const [y, m] = h.split("-");
       const nev = `${y}. ${HONAPNEV[+m - 1]}`;
-      if (h <= most) {
+      if (h <= most || fiokok.some((f) => cella[`${f.sid}|${h}`])) {
         const cellak = fiokok.map((f) => {
           const l = cella[`${f.sid}|${h}`];
-          return l ? { v: l.reduce((t, x) => t + ertek(x), 0), e: l.some((x) => x.tipus === "elszamolo" || x.tipus === "vegszamla"), db: l.length } : null;
+          return l ? { v: l.reduce((t, x) => t + ertek(x), 0), e: l.some((x) => x.tipus === "elszamolo" || x.tipus === "vegszamla"), db: l.length, nyitott: !!cellaOsztaly(l) } : null;
         });
         tabla.push({ honap: nev, cellak, ossz: cellak.some(Boolean) ? cellak.reduce((t, c) => t + (c ? c.v : 0), 0) : null });
       }
@@ -3147,7 +3153,7 @@ class HuRezsiPanel extends HTMLElement {
       mindOssz,
       varh: vanVarh ? { oszlop: fiokok.map((f) => vOszlop[f.sid] ?? null), mind: vMind, egyutt: labOssz } : null,
       cim: `${a.nev} – számlák kimutatása`,
-      al: `Időszak: ${g.ev === "utolso12" ? "utolsó 12 hónap" : `${g.ev}. év`} · Összeg: fizetendő · Hónap: a kifizetés hónapja (pénztárkönyv) · Készült: ${new Date().toLocaleDateString("hu-HU")}`,
+      al: `Időszak: ${g.ev === "utolso12" ? "utolsó 12 hónap" : `${g.ev}. év`} · Összeg: fizetendő · Hónap: a kifizetés, kifizetetlennél a határidő hónapja · Készült: ${new Date().toLocaleDateString("hu-HU")}`,
     };
     el("kimutcsv").disabled = false;
     el("kimutnyomtat").disabled = false;
@@ -3161,7 +3167,7 @@ class HuRezsiPanel extends HTMLElement {
         elszamolas: "a várható éves egyenleg alapján (mínusz: visszajár)",
       };
       el("kimutreszlet").innerHTML = `<div class="cimke">${esc(f.nev)} – várható, még nem érkezett számla</div>` + vcella[g.cella.slice(2)].map((v) => `<div class="kmsor">
-        <b class="kmvarh">~${fmt(v.osszeg)}</b> · ${FORRAS_NEV[v.forras] || esc(v.forras)} · várható kelte ${nap(v.kelte)}${v.tag ? ` · ${esc(v.tag)}` : ""}${v.tol ? ` · ${nap(v.kezdet || v.tol)} – ${nap(v.ig)}` : ""}${
+        <b class="kmvarh">~${fmt(v.osszeg)}</b> · ${FORRAS_NEV[v.forras] || esc(v.forras)} · várható kelte ${nap(v.kelte)}${v.hatarido ? `, határidő ${nap(v.hatarido)} körül` : ""}${v.tag ? ` · ${esc(v.tag)}` : ""}${v.nev ? ` · ${esc(v.nev)}` : ""}${v.tol ? ` · ${nap(v.kezdet || v.tol)} – ${nap(v.ig)}` : ""}${
           ["meres", "diktalas"].includes(v.forras) && v.tol && v.ig ? ` <button type="button" class="linkgomb" data-tetel="${v.tag_sid || sid}" data-entry="${g.entryId}" data-tol="${v.tol}" data-ig="${v.ig}">tételesen ›</button>` : ""}
         <span class="kicsi">Becslés: ${MAGY[v.forras] || ""}. A számla megérkezésekor helyette a valódi fizetendő áll.</span></div>`).join("");
     } else if (g.cella && cella[g.cella]) {
@@ -3196,7 +3202,7 @@ class HuRezsiPanel extends HTMLElement {
         <span class="kicsi">fizetendő ${x.osszeg != null ? fmt(Number(x.osszeg)) : "–"}${x.szamlaertek != null ? ` · számlaérték ${fmt(Number(x.szamlaertek))}` : ""}${x.fizetes?.hatarido ? ` · határidő ${nap(x.fizetes.hatarido)}` : ""}
           · ${!x.fizetes ? "" : x.fizetes.nincs_fizetendo ? (x.fizetes.fedezve ? "túlfizetésből rendezve" : "nincs fizetendő") : x.fizetes.fizetve ? `fizetve ${x.fizetes.datum ? nap(x.fizetes.datum) : ""}${x.fizetes.forras === "dijnet" ? " (Díjnet)" : x.fizetes.forras === "beszedes" ? " (beszedési megbízás)" : x.fizetes.forras === "utemezett" ? " (állandó átutalás)" : ""}` : `<b class="lejart">nincs kifizetve${x.fizetes.lejart ? " – lejárt" : ""}</b>`}</span>${magyaraz(x)}</div>`).join("");
     }
-    el("kimutmegj").innerHTML = `A hónap a <b>kifizetés hónapja</b> (pénztárkönyv): a 30-án kifizetett, 2-i határidejű számla abban a hónapban szerepel, amikor kifizetted. A még kifizetetlen számla a mostani hónapban áll; ha a kifizetésről nincs adat, a határidő (ennek híján a kelte) hónapjában. Az összeg a <b>fizetendő</b>: amit a számla szerint fizetni kellett (elszámolónál a korábbi számlák és a túlfizetés levonása után – mínusz: visszajár), így az összesen a ténylegesen kifizetett összeg. <span class="kmvarh">~narancs</span>: várható, még nem érkezett számla – a Rezsikövető becslése a saját mérésből, a diktált állásból, az átalányból, a fix díjból vagy a várható elszámolásból, a várható kelte hónapjában. <span class="kmjel">E</span> elszámoló számla, <span class="kmnyit">!</span> még nincs kifizetve (ebben a hónapban fizetendő). Egy cellára koppintva alatta a számla adatai. A fejléc gombjaival a táblázat kinyomtatható (vagy PDF-be menthető), illetve CSV-be letölthető (Excelben megnyitható).`;
+    el("kimutmegj").innerHTML = `A hónap a <b>kifizetés hónapja</b> (pénztárkönyv): a 30-án kifizetett, 2-i határidejű számla abban a hónapban szerepel, amikor kifizetted. A még kifizetetlen számla a határidő hónapjában áll, <span class="kmvarh">dőlt narancs</span> betűvel; a lejárt a mostani hónapban, amíg ki nem fizeted. Régi, jelöletlen számlánál a határidő (ennek híján a kelte) hónapja. Az összeg a <b>fizetendő</b>: amit a számla szerint fizetni kellett (elszámolónál a korábbi számlák és a túlfizetés levonása után). A mínuszos számla nem számít bele, csak ha lezárt (megszüntetett) fiók végszámlája; az utóbb sztornózott, de kifizetett számla a kifizetés hónapjában szerepel. <span class="kmvarh">~narancs</span>: várható, még nem érkezett számla – a Rezsikövető becslése a saját mérésből, a diktált állásból, az átalányból, a fix díjból vagy a várható elszámolásból, a várható fizetési határidő hónapjában. <span class="kmjel">E</span> elszámoló számla, <span class="kmnyit">!</span> még nincs kifizetve. Egy cellára koppintva alatta a számla adatai. A fejléc gombjaival a táblázat kinyomtatható (vagy PDF-be menthető), illetve CSV-be letölthető (Excelben megnyitható).`;
   }
 
   _kimutatasCsv() {
@@ -3288,7 +3294,7 @@ class HuRezsiPanel extends HTMLElement {
       jobb("Összesen", szel - sz * 0.4, y + fejM - sz * 0.8);
       y += fejM;
       x.fillStyle = "#444"; x.fillRect(M, y - 2, szel - M, 3);
-      const cellaIr = (v, e, db, xj, yy, vastag, varh = false) => {
+      const cellaIr = (v, e, db, xj, yy, vastag, varh = false, nyitott = false) => {
         let jx = xj - sz * 0.4;
         if (e) {  // E jel
           x.font = `bold ${Math.round(sz * 0.62)}px ${betu}`;
@@ -3303,8 +3309,8 @@ class HuRezsiPanel extends HTMLElement {
           jobb(`${db}×`, jx, yy + sz * 0.1);
           jx -= x.measureText(`${db}×`).width + sz * 0.2;
         }
-        x.font = `${varh ? "italic " : ""}${vastag ? "bold " : ""}${sz}px ${betu}`;
-        x.fillStyle = varh ? "#b35f00" : v < 0 ? "#1b7f3b" : "#111";
+        x.font = `${varh || nyitott ? "italic " : ""}${vastag ? "bold " : ""}${sz}px ${betu}`;
+        x.fillStyle = varh || nyitott ? "#b35f00" : v < 0 ? "#1b7f3b" : "#111";
         jobb(varh ? `~${fmt(v)}` : fmt(v), jx, yy);
       };
       sorok.forEach((s, i) => {
@@ -3314,7 +3320,7 @@ class HuRezsiPanel extends HTMLElement {
         x.fillStyle = s.varh ? "#b35f00" : ures ? "#999" : "#111"; x.font = `${s.varh ? "italic " : ""}${sz}px ${betu}`;
         x.fillText(s.honap, M + sz * (s.varh ? 0.9 : 0.3), yy);
         s.cellak.forEach((cl, j) => {
-          if (cl) cellaIr(cl.v, cl.e, cl.db, oszlX[j + 1], yy, false, s.varh);
+          if (cl) cellaIr(cl.v, cl.e, cl.db, oszlX[j + 1], yy, false, s.varh, cl.nyitott);
           else if (!s.varh) { x.fillStyle = "#aaa"; x.font = `${sz}px ${betu}`; jobb("–", oszlX[j + 1] - sz * 0.4, yy); }
         });
         if (ures) { x.fillStyle = "#aaa"; jobb("–", szel - sz * 0.4, yy); } else cellaIr(s.ossz, false, 1, szel, yy, true, s.varh);
@@ -3342,7 +3348,7 @@ class HuRezsiPanel extends HTMLElement {
         }
         y += sorM + sz * 1.5;
         x.fillStyle = "#555"; x.font = `${Math.round(sz * 0.75)}px ${betu}`;
-        x.fillText("A hónap a számla kelte szerint; az összeg a fizetendő (elszámolónál a korábbi számlák és a túlfizetés levonása után – mínusz: visszajár),", M, y);
+        x.fillText("A hónap a kifizetés, kifizetetlen számlánál a határidő hónapja; az összeg a fizetendő (a mínuszos számla nem számít, csak lezárt fiók végszámlájánál),", M, y);
         x.fillText("így az összesen a ténylegesen kifizetett összeg. Narancs, „~”: várható, még nem érkezett számla (becslés). E = elszámoló számla, „2×” = több számla a hónapban.", M, y + sz * 1.05);
       }
       kepek.push(new Uint8Array(await (await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.9))).arrayBuffer()));
@@ -3793,7 +3799,7 @@ ${mvm ? `<p class="kicsi fszkozos">Közös folyószámla: ${a.fiokok.length} tar
       <h1>${esc(g.adat.nev)} – számlák kimutatása</h1>
       <p class="al">Időszak: ${idoszak} · Összeg: fizetendő · Készült: ${new Date().toLocaleDateString("hu-HU")}</p>
       ${t.outerHTML}
-      <p class="lab">A hónap a számla kelte szerint; az összeg a fizetendő (elszámolónál a korábbi számlák és a túlfizetés levonása után – mínusz: visszajár), így az összesen a ténylegesen kifizetett összeg. Narancs, „~”: várható, még nem érkezett számla (becslés). E = elszámoló számla, „2×” = több számla a hónapban. Rezsikövető – tájékoztató jellegű kimutatás.</p>
+      <p class="lab">A hónap a kifizetés, kifizetetlen számlánál a határidő hónapja; az összeg a fizetendő (a mínuszos számla nem számít, csak lezárt fiók végszámlájánál), így az összesen a ténylegesen kifizetett összeg. Narancs, „~”: várható, még nem érkezett számla (becslés). E = elszámoló számla, „2×” = több számla a hónapban. Rezsikövető – tájékoztató jellegű kimutatás.</p>
     </body></html>`;
     this._nyomtatoKeretbe(html);
   }
@@ -6390,6 +6396,7 @@ const STILUS = `
   .kimut td[data-cella] { cursor: pointer; }
   /* Várható (még nem érkezett) számla: narancs, dőlt – a táblázatban, a részletekben és a fiókkártyákon is. */
   .kmvarh { color: var(--rezsi-varhato, #c76a00); font-style: italic; }
+  .kmresz { font-size: .85em; }
   .kimut tr.kmvarhsor > * { background: color-mix(in srgb, #e08a00 9%, transparent) !important; font-size: .92em; }
   .kimut tr.kmvarhsor th { color: var(--rezsi-varhato, #c76a00); font-weight: 400; font-style: italic; padding-left: 1.2em; }
   .kimut tr.kmjovo th { color: var(--secondary-text-color); }

@@ -175,8 +175,8 @@ def test_tetel_lista():
     E.szinkron(tarolt, tet, MA)
     allap = {s: fizetes.allapot(s, x, None, None, MA) for s, x in tarolt["szamlak"].items()}
     l = E.tetel_lista(tet, allap, MA)
-    assert [x["nev"] for x in l] == ["Lakásbiztosítás", "Streaming"]
-    lb, st = l
+    assert [x["nev"] for x in l] == ["Streaming", "Lakásbiztosítás"], "az ütemezés szerint"
+    st, lb = l
     assert lb["e_havi"] is False and lb["sorszam"] is None and lb["havi_ft"] == 4333 and lb["eves_ft"] == 52000
     assert lb["kovetkezo_datum"] == "2027-03-15" and lb["fizetve"] is False
     assert st["e_havi"] is True and st["esedekes_datum"] == "2026-12-05" and st["sorszam"] == "T-k1-2026-12"

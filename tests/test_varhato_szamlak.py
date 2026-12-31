@@ -22,7 +22,7 @@ def test_mert_fiok_folyo_idoszaka_a_sajat_meresbol():
     # Az előző számla időszaka a folyó időszak első napján ér véget: ez nem átfedés.
     f = {"idoszak": {"tol": "2026-09-04", "ig": "2026-10-07"}, "varhato": {"osszeg": 1881}}
     v = varhato_szamlak(f, SZAMLAK, MA)
-    assert v == [{"kelte": "2026-10-11", "honap": "2026-10", "tol": "2026-09-04", "ig": "2026-10-06", "osszeg": 1881, "forras": "meres"}]
+    assert v == [{"kelte": "2026-10-11", "hatarido": "2026-10-11", "honap": "2026-10", "tol": "2026-09-04", "ig": "2026-10-06", "osszeg": 1881, "forras": "meres"}]
 
 
 def test_mert_fiok_mar_szamlazott_idoszaka_nem_varhato():
@@ -58,6 +58,6 @@ def test_fix_dij_a_szamlazasi_ablakkal_es_nincs_tobb():
     f = {"fix_dij": True, "esedekes": {"kovetkezo_datum": "2026-10-08", "kovetkezo_osszeg": 5772},
          "szamlazasi": {"tol": "2026-07-01", "ig": "2026-10-01", "kiallitott": False}}
     assert varhato_szamlak(f, {}, MA) == [
-        {"kelte": "2026-10-08", "honap": "2026-10", "tol": "2026-07-01", "ig": "2026-09-30", "osszeg": 5772, "forras": "fix"}]
+        {"kelte": "2026-10-08", "hatarido": "2026-10-08", "honap": "2026-10", "tol": "2026-07-01", "ig": "2026-09-30", "osszeg": 5772, "forras": "fix"}]
     f["esedekes"]["nincs_tobb"] = True
     assert varhato_szamlak(f, {}, MA) == []

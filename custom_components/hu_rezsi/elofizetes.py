@@ -429,19 +429,28 @@ def esedekes(tetelek: list[dict[str, Any]], tarolt: dict[str, Any], ma: date, ar
 
 
 def tetel_lista(tetelek: list[dict[str, Any]], allapotok: dict[str, dict[str, Any]], ma: date, arf: Arf | None = None,
-                szamlak: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Tételenként a megjelenítéshez (szenzor-attribútum, összesítés, panel): az alapadatok, a havi és éves díj, az e havi
+                szamlak: dict[str, dict[str, Any]] | None = None, honap: date | None = None) -> list[dict[str, Any]]:
+    """honap (2.17.0): egy másik hónap (a kártya lapozásához) – az „e havi” mezők arra szólnak; múlt hónapban csak az a
+    tétel esedékes, amelyikről számla készült, a jövőben az ütemezés szerint. Alapból a mostani hónap.
+    Tételenként a megjelenítéshez (szenzor-attribútum, összesítés, panel): az alapadatok, a havi és éves díj, az e havi
     esedékesség és annak fizetési állapota, a következő esedékesség. Devizás tételnél az `osszeg_ft` az e havi díj
     forintja (ha van), különben a mai árfolyamon becsült; mellette `penznem`, `osszeg` (devizában), `arfolyam`."""
     ki = []
     szamlak = szamlak or {}
+    eleje = (honap or ma).replace(day=1)
+    masik = eleje != ma.replace(day=1)
+    innen = eleje if masik else ma  # a következő esedékességet ettől keressük
     for t in sorted(tetelek, key=lambda x: (str(x.get("nev") or "").casefold(), x.get(CONF_KULCS, ""))):
-        tol = _d(t.get(CONF_TOL))
-        e_havi_d = next(iter(esedekessegek(t, max(ma.replace(day=1), tol) if tol else ma.replace(day=1), _ho_vege(ma))), None)
+        tol, kov_tol = _d(t.get(CONF_TOL)), innen
+        e_havi_d = next(iter(esedekessegek(t, max(eleje, tol) if tol else eleje, _ho_vege(eleje))), None)
+        if masik and eleje < ma and e_havi_d and sorszam(t[CONF_KULCS], e_havi_d) not in szamlak:
+            e_havi_d, kov_tol = None, _honap_mulva(eleje, 1)  # nem volt díj: a következő a hónap után
         s = sorszam(t[CONF_KULCS], e_havi_d) if e_havi_d else None
         al = (allapotok.get(s) or {}) if s else {}
         dev: dict[str, Any] = {}
         osszeg_ft = ft(t, ma, arf)
+        if masik and s in szamlak and not devizas(t):
+            osszeg_ft = int(Decimal(str(szamlak[s]["osszeg"])))  # az akkori díj
         if devizas(t):
             x = szamlak.get(s) if s else None
             a = arf(penznem(t), ma) if arf else None
@@ -457,8 +466,10 @@ def tetel_lista(tetelek: list[dict[str, Any]], allapotok: dict[str, dict[str, An
             "nap": int(t[CONF_NAP]), "honap": t.get(CONF_HONAP), "fizetesi_mod": t[CONF_FIZETESI_MOD],
             "havi_ft": havi_atlag(t, arf, ma), "eves_ft": eves(t, arf, ma), **dev,
             "e_havi": e_havi_d is not None, "esedekes_datum": e_havi_d.isoformat() if e_havi_d else None,
-            "kovetkezo_datum": (k.isoformat() if (k := kovetkezo(t, ma, ma_is=True)) else None),
+            "kovetkezo_datum": (k.isoformat() if (k := kovetkezo(t, kov_tol, ma_is=True)) else None),
             "sorszam": s, "fizetve": bool(al.get("fizetve")), "fizetve_datum": al.get("datum") if al.get("fizetve") else None,
             "fizetve_forras": al.get("forras"), "lejart": bool(al.get("lejart")),
         })
-    return ki
+    # 2.17.0: az ütemezés szerint – elöl az e havi esedékességek napja, utánuk a többi a következő esedékességével
+    # (azonos napon név szerint, a bejárás sorrendjében); a lejárt (nincs több esedékessége) a végén.
+    return sorted(ki, key=lambda x: (not x["e_havi"], x["esedekes_datum"] or x["kovetkezo_datum"] or "9999"))
