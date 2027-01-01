@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, CoreState, HomeAssistant
 from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from datetime import timedelta
 from pathlib import Path
 
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
@@ -16,7 +16,7 @@ from homeassistant.components import persistent_notification
 
 from .beallitas import kategoria as fiok_kategoria
 from .const import CONF_KATEGORIA, DOMAIN, PLATFORMS, TETEL
-from .d_arak import DArak
+from .d_arak import HUPX_UJRA_PERC, DArak
 from .koordinator import RezsiKoordinator
 from . import eszkoznev, hatarido_ertesites, mentes_ha, panel_beallitas
 from .email_ha import EmailFigyelo, issue_id
@@ -50,9 +50,20 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await arfolyamok.betolt()
     hass.data[DOMAIN]["arfolyam"] = arfolyamok
 
-    async def _d_frissit(*_: object) -> None:
+    d_ujra: list[CALLBACK_TYPE] = []  # a függő újrapróbálás lemondója (legfeljebb egy)
+
+    async def _d_frissit(_most: object = None, proba: int = 0) -> None:
+        while d_ujra:
+            d_ujra.pop()()
         uj = await d_arak.frissit()
-        if await d_arak.hupx_frissit() or uj:
+        uj_hupx = await d_arak.hupx_frissit()
+        if d_arak.hupx_hibas and proba < len(HUPX_UJRA_PERC):  # 2.17.3: átmeneti hiba után hamarabb, mint 3 óra
+            async def _megint(most: object) -> None:
+                d_ujra.clear()
+                await _d_frissit(most, proba + 1)
+
+            d_ujra.append(async_call_later(hass, HUPX_UJRA_PERC[proba] * 60, _megint))
+        if uj_hupx or uj:
             for entry in hass.config_entries.async_entries(DOMAIN):
                 if koord := getattr(entry, "runtime_data", None):
                     await koord.async_request_refresh()

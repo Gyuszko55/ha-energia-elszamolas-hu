@@ -41,9 +41,30 @@ MNB_SOAP = (
     '<soap:Body><GetExchangeRates xmlns="http://www.mnb.hu/webservices/"><startDate>{}</startDate><endDate>{}</endDate>'
     "<currencyNames>EUR</currencyNames></GetExchangeRates></soap:Body></soap:Envelope>"
 )
-HUPX_ELLENORZES = timedelta(hours=3)
+# 2.17.3: kicsivel rövidebb az ütemező 3 óránál – pontosan 3 óránál a siker utáni következő ellenőrzés pár másodperc híján
+# kimaradt, és az ár csak 6 óránként frissült
+HUPX_ELLENORZES = timedelta(hours=2, minutes=45)
+# 2.17.3: sikertelen lekérés után ennyi perc múlva újra; ha ezek sem sikerülnek, a következő 3 óránkénti ellenőrzéskor
+HUPX_UJRA_PERC = (5, 15, 45)
+HUPX_FIGYELMEZTETES = timedelta(hours=24)  # ennyi ideje nincs sikeres lekérés: figyelmeztetés a naplóban (addig csak infó)
 KERESKEDOI_DIJ = 13.70  # Ft/kWh nettó (MVM hirdetmény, 2026.09.10-től; az augusztusi árlista is ezzel egyezik)
 MEGORZES_NAP = 460  # a negyedórás árak ennyi napig maradnak meg (13 hónap + ráhagyás)
+
+
+def http_hiba(status: int) -> str:
+    """A hibás HTTP-válasz oka magyarul, a naplóba."""
+    if status == 429:
+        return "túl sok kérés, a kiszolgáló átmenetileg elutasít (429)"
+    if status in (502, 503, 504):
+        return f"a kiszolgáló átmenetileg nem érhető el ({status})"
+    return f"HTTP {status}"
+
+
+def halozati_hiba(err: Exception) -> str:
+    """A kivétel oka a naplóba (az időtúllépés szövege üres)."""
+    if isinstance(err, TimeoutError):
+        return "nem válaszolt időben"
+    return str(err) or type(err).__name__
 
 
 def pdf_negyed_arak(tartalom: bytes) -> dict[str, float]:
@@ -62,6 +83,9 @@ class DArak:
         self.hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, 1, "hu_rezsi_d_arak")
         self.adat: dict[str, Any] = {"orak": {}}
+        self.hupx_hibas = False  # a legutóbbi HUPX / MNB lekérés nem sikerült (az újrapróbálás ütemezéséhez)
+        self._hiba_ota: datetime | None = None  # az első sikertelen lekérés a legutóbbi siker óta
+        self._figyelmeztetve = False
 
     async def betolt(self) -> None:
         self.adat = await self._store.async_load() or {"orak": {}}
@@ -100,6 +124,20 @@ class DArak:
         v = self.orak.get(kulcs[:13])
         return (v, "ora") if v is not None else (None, None)
 
+    def _hupx_hiba(self, ok: str) -> None:
+        """Sikertelen lekérés: infó a naplóba; figyelmeztetés csak egyszer, ha már egy napja nem sikerült."""
+        most = dt_util.utcnow()
+        self.hupx_hibas = True
+        self._hiba_ota = self._hiba_ota or most
+        siker = self.adat.get("hupx_ellenorizve")
+        ota = datetime.fromisoformat(siker) if siker else self._hiba_ota
+        if most - ota >= HUPX_FIGYELMEZTETES and not self._figyelmeztetve:
+            self._figyelmeztetve = True
+            _LOGGER.warning("D árszabás: több mint egy napja nem sikerült friss árat lekérni – %s. A már letöltött árak "
+                            "megmaradnak, a hiányzó napok a következő sikeres lekéréskor pótlódnak.", ok)
+        else:
+            _LOGGER.info("D árszabás: a lekérés most nem sikerült – %s", ok)
+
     async def hupx_frissit(self, kenyszer: bool = False) -> bool:
         """A közzétett MVM-árlista utáni napok (holnapig) árának számolása HUPX-ból és MNB-árfolyamból."""
         most = dt_util.now()
@@ -114,11 +152,22 @@ class DArak:
             return False
         tz = dt_util.get_default_time_zone()
         sess = async_get_clientsession(self.hass)
+        forras = "HUPX-ár (energy-charts.info)"
         try:
             kezd = datetime.combine(tol, datetime.min.time(), tz).isoformat()
             veg = datetime.combine(ig, datetime.min.time(), tz).isoformat()
             async with sess.get(HUPX_URL.format(kezd.replace("+", "%2B"), veg.replace("+", "%2B")), timeout=60) as v:
-                hupx = await v.json(content_type=None)
+                if v.status != 200:
+                    self._hupx_hiba(f"{forras}: {http_hiba(v.status)}")
+                    return False
+                try:
+                    hupx = await v.json(content_type=None)
+                except ValueError:
+                    hupx = None
+            if not isinstance(hupx, dict) or not hupx.get("unix_seconds"):
+                self._hupx_hiba(f"{forras}: a válasz nem tartalmaz árakat")
+                return False
+            forras = "MNB-árfolyam"
             async with sess.post(
                 MNB_URL, data=MNB_SOAP.format((tol - timedelta(days=10)).isoformat(), most.date().isoformat()),
                 headers={"Content-Type": "text/xml; charset=utf-8",
@@ -127,7 +176,7 @@ class DArak:
             ) as v:
                 mnb_status, mnb = v.status, await v.text()
         except Exception as err:  # noqa: BLE001 – hálózati hiba: legközelebb újra
-            _LOGGER.warning("D árszabás: a HUPX-ár vagy az MNB-árfolyam lekérése nem sikerült: %s", err)
+            self._hupx_hiba(f"{forras}: {halozati_hiba(err)}")
             return False
         try:
             if mnb_status != 200:
@@ -140,6 +189,9 @@ class DArak:
         idok = [dt_util.as_local(dt_util.utc_from_timestamp(t)).strftime("%Y-%m-%dT%H:%M") for t in hupx.get("unix_seconds") or []]
         uj = hupx_negyed_arak(idok, list(hupx.get("price") or []), arfolyamok, KERESKEDOI_DIJ)
         self.adat["hupx_ellenorizve"] = dt_util.utcnow().isoformat()
+        if self._figyelmeztetve:
+            _LOGGER.warning("D árszabás: a friss árak lekérése újra sikerült")
+        self.hupx_hibas, self._hiba_ota, self._figyelmeztetve = False, None, False
         hatar = (most.date() - timedelta(days=40)).isoformat()
         self.adat["arfolyamok"] = {k: v for k, v in arfolyamok.items() if k >= hatar}
         regi = self.szamitott_ig

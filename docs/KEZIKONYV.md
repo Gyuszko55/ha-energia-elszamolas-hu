@@ -1,6 +1,6 @@
 # Rezsikövető – telepítési és kezelési kézikönyv
 
-**Változat:** 2.17.2
+**Változat:** 2.17.3
 **Készítők:** Gyuszko55, Krissz55555
 
 > [!IMPORTANT]
@@ -316,7 +316,7 @@ A **kézi leolvasás mindig erősebb** a szenzornál: a Rezsikövető a szenzor 
 
 - **Kinek:** csak A1-es mérőre kérhető, ha a mérő **távlehívható** és **havi idősoros** elszámolású (okosmérőt az elosztó jelenleg 5 000 kWh/év felett szerel, díjköteles lehet). Előre fizetős mérő, szaldós napelem, lejárt tartozás vagy ideiglenes bekapcsolás mellett nem választható. **Legkorábban 2027. január 1-jétől** kezdődhet; visszalépés után 12 hónapig nem kérhető újra.
 - **Ár:** a kedvezményes keretig (2 523 kWh/év, napi 6,91 kWh) az **A1 kedvezményes ára**. Felette a **rugalmas egységár**: negyedóránként a HUPX tőzsdei ár × az MNB napi euróárfolyama + **13,70 Ft/kWh kereskedői díj** (nettó). A hónap egységára a negyedórás fogyasztásoddal súlyozott átlag – mindenkinek más. A rendszerhasználati díj és az alapdíj mint az A1-nél.
-- **Árforrás:** az MVM havonta közzéteszi az utolsó 12 hónap negyedórás rugalmas egységárait. A Rezsikövető ezt **magától letölti** (naponta egyszer ellenőrzi), és a te fogyasztásoddal súlyoz. A még közzé nem tett napokra (az előző és a folyó hónap, holnap éjfélig) az árat az MVM képletével **maga számolja**: a HUPX negyedórás másnapi ára (energy-charts.info) × az MNB napi euróárfolyama (munkaszüneti napon az előző banki napé) + 13,70 Ft/kWh. Ez a közzétett MVM-listával fillérre egyezik; a lista megjelenésekor az lép a helyébe. Csak ha egyik sem érhető el, akkor becsül a legutóbbi hónap súlyozott árával.
+- **Árforrás:** az MVM havonta közzéteszi az utolsó 12 hónap negyedórás rugalmas egységárait. A Rezsikövető ezt **magától letölti** (naponta egyszer ellenőrzi), és a te fogyasztásoddal súlyoz. A még közzé nem tett napokra (az előző és a folyó hónap, holnap éjfélig) az árat az MVM képletével **maga számolja**: a HUPX negyedórás másnapi ára (energy-charts.info) × az MNB napi euróárfolyama (munkaszüneti napon az előző banki napé) + 13,70 Ft/kWh. Ha az árforrás átmenetileg nem érhető el, 5, 15, majd 45 perc múlva újrapróbálja, utána a szokásos 3 óránkénti ellenőrzéskor (2.17.3); a hiányzó napok a következő sikeres lekéréskor pótlódnak. Ez a közzétett MVM-listával fillérre egyezik; a lista megjelenésekor az lép a helyébe. Csak ha egyik sem érhető el, akkor becsül a legutóbbi hónap súlyozott árával.
 - **D fiók:** válaszd a „D – dinamikus” díjszabást; az elszámolás mindig naptári havi (távleolvasás), ezt a varázsló nem kérdezi.
 - **D tarifa elemzés** – az A1 fiók kártyáján egy „D tarifa elemzés” sor (csak ha az elmúlt 12 hónapban volt kereten felüli fogyasztás – a D tarifa csak azt árazza másképp); rákoppintva ablak nyílik:
     - **Hónap** választó (a folyó hónappal kezdve, visszafelé 13 hónapig) és **Nap** választó (egész hónap vagy egy nap).

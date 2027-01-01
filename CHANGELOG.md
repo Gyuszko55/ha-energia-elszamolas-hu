@@ -1,5 +1,16 @@
 # Változások
 
+## Rezsikövető 2.17.3 – 2027-01-01
+
+- **D árszabás, akadozó árforrás:** ha a HUPX-ár vagy az MNB-árfolyam lekérése nem sikerül, 5, 15, majd 45 perc múlva
+  újrapróbálja (eddig 3 órát várt).
+- Az ár **valóban 3 óránként** frissül: sikeres lekérés után a következő ellenőrzés eddig pár másodperc híján kimaradt,
+  így a másnapi ár akár 6 órát is késhetett.
+- A naplóban a **valódi ok** áll (melyik forrás, és mi történt: nem válaszolt időben, átmenetileg nem érhető el, túl sok
+  kérés), nem „expected a JSON value”.
+- **Figyelmeztetés** csak akkor kerül a naplóba, ha már egy napja nem sikerült friss árat lekérni, és csak egyszer; ha
+  újra működik, azt is jelzi. Az egyszeri hiba infó szintű.
+
 ## Rezsikövető 2.17.2 – 2027-01-01
 
 - **Megmaradó túlfizetés:** ha a folyószámla túlfizetése több, mint a már lezárt, még nem érkezett számla díja, a maradék
