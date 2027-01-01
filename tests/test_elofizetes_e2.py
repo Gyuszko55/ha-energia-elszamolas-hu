@@ -32,6 +32,7 @@ def _rogzitett_ma(monkeypatch):
             return MA.date()
 
     monkeypatch.setattr(koordinator, "date", _Nap)
+    monkeypatch.setattr(osszesites, "date", _Nap)  # a háztartási összeg is a „ma” hónapját nézi
 
 
 def _sub(tipus, cim, data):

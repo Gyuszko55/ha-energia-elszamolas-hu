@@ -45,19 +45,21 @@ def _utalas_nap(koord: Any, sid: str) -> int | None:
     return (sub.data.get(CONF_UTALAS_NAP) if sub else None) or None
 
 
-def e_havi_nem_szamlazott(koord: Any, sid: str, a: Any, szl: dict[str, Any], ma: date) -> dict[str, Any]:
-    """2.17.0: a még nem érkezett számlák közül az e hónapban fizetendők (a várható határidő szerint): {varhato_ft: az
+def e_havi_nem_szamlazott(koord: Any, sid: str, a: Any, szl: dict[str, Any], ma: date,
+                          allapotok: dict[str, Any] | None = None) -> dict[str, Any]:
+    """2.17.0: a még nem érkezett számlák közül az e hónapra esők (varhato_szamlak.varhato_honap): {varhato_ft: az
     esedékes következő számla, uton: a lezárt, még nem számlázott időszakok zárónapjai, osszesen}. A többi a következő
     hónapé (_jovo_varhato). Ismeretlen kelténél a mostani hónap."""
-    from .varhato_szamlak import szamla_keses, varhato_hatarido  # körkörös import nélkül
+    from .varhato_szamlak import szamla_keses, szamlas_honapok, varhato_hatarido, varhato_honap  # körkörös import nélkül
 
     if not a:
         return {"varhato_ft": 0, "uton": [], "osszesen": 0}
     nap = _utalas_nap(koord, sid)
+    foglalt = szamlas_honapok(szl, allapotok or {}, ma, _megszunt(koord, sid))
 
     def e_havi(kelte: Any) -> bool:
         k = date.fromisoformat(str(kelte)[:10]) if kelte else ma
-        return varhato_hatarido(k, szl, ma, nap).strftime("%Y-%m") == ma.strftime("%Y-%m")
+        return varhato_honap(k, varhato_hatarido(k, szl, ma, nap), ma, foglalt) == ma.strftime("%Y-%m")
 
     es = a.esedekes or {}
     varhato = int(es.get("e_havi_varhato") or 0)
@@ -93,7 +95,7 @@ def penztar_fiok(koord: Any, sid: str, a: Any, ma: date, gyorsitotar: bool = Fal
         allapotok = koord.fizetes_allapotok(sid) if hasattr(koord, "fizetes_allapotok") else {}
     except Exception:  # noqa: BLE001 – a fizetési állapot hibája ne vigye el az összesítést
         allapotok = {}
-    nsz = e_havi_nem_szamlazott(koord, sid, a, szl, ma)
+    nsz = e_havi_nem_szamlazott(koord, sid, a, szl, ma, allapotok)
     ki = penztar.honap(szl, allapotok, ma, szamlak_mod.ervenytelenek(szl), nsz["osszesen"], _megszunt(koord, sid))
     ki |= {"varhato_ft": nsz["varhato_ft"], "uton": nsz["uton"]}
     tar[2][sid] = ki
@@ -176,12 +178,13 @@ def legelso_honap(koord: Any, sid: str, ma: date) -> str | None:
     return min(hok) if hok else None
 
 
-def _jovo_varhato(f: dict[str, Any], szl: dict[str, Any], ma: date, ho: str, utalas_nap: int | None = None) -> tuple[int, str | None]:
-    """A következő hónap még nem érkezett számlái (a számlakimutatás várható számláiból, a várható határidő
-    hónapja szerint). Havi ütemű fióknál, ha a mostani hónap számlája is még csak várható, a következő hónapé ugyanannyi."""
-    from .varhato_szamlak import varhato_szamlak  # körkörös import nélkül
+def _jovo_varhato(f: dict[str, Any], szl: dict[str, Any], ma: date, ho: str, utalas_nap: int | None = None,
+                  allapotok: dict[str, Any] | None = None, megszunt: dict[str, Any] | None = None) -> tuple[int, str | None]:
+    """A következő hónap még nem érkezett számlái (a számlakimutatás várható számláiból, havi_varhato: az
+    ütem szerinti hónap, a túlfizetés levonásával). Havi ütemű fióknál, ha a mostani hónap számlája is még csak várható, a következő hónapé ugyanannyi."""
+    from .varhato_szamlak import havi_varhato  # körkörös import nélkül
 
-    lista = [x for x in varhato_szamlak(f, szl, ma, utalas_nap=utalas_nap) if x["forras"] != "elszamolas"]
+    lista = [x for x in havi_varhato(f, szl, allapotok or {}, ma, utalas_nap, megszunt) if x["forras"] != "elszamolas"]
     benne = [x for x in lista if x["honap"] == ho]
     if benne:
         return sum(int(x["osszeg"]) for x in benne), min(x["kelte"] for x in benne)
@@ -191,7 +194,8 @@ def _jovo_varhato(f: dict[str, Any], szl: dict[str, Any], ma: date, ho: str, uta
     if havi and most and not f.get("megszunt"):
         x = most[0]
         nap = min(int(x["kelte"][8:10]), 28)
-        return int(x["osszeg"]), f"{_ho_plusz(x['kelte'][:7], 1)}-{nap:02d}"
+        dij = x.get("osszeg_brutto") or (f.get("esedekes") or {}).get("kovetkezo_osszeg_brutto") or x["osszeg"]  # a túlfizetés egyszer számít
+        return int(dij), f"{_ho_plusz(x['kelte'][:7], 1)}-{nap:02d}"
     return 0, None
 
 
@@ -229,7 +233,7 @@ def targyho(koord: Any, sid: str, a: Any, ma: date, ho: str | None = None, fiok_
     szamlak.sort(key=lambda s: (s["kelte"], s["osszeg_ft"]))
     varhato, vdatum, elmaradt = 0, None, False
     if ho == most:
-        varhato = e_havi_nem_szamlazott(koord, sid, a, szl, ma)["osszesen"]
+        varhato = e_havi_nem_szamlazott(koord, sid, a, szl, ma, allapotok)["osszesen"]
         kd = es.get("kovetkezo_datum")
         vdatum = (kd.isoformat() if hasattr(kd, "isoformat") else kd) if varhato else None
         elmaradt = bool(es.get("elmaradt")) and varhato > 0
@@ -237,7 +241,7 @@ def targyho(koord: Any, sid: str, a: Any, ma: date, ho: str | None = None, fiok_
         f = fiok_adat() if callable(fiok_adat) else fiok_adat
         if f:
             try:
-                varhato, vdatum = _jovo_varhato(f, szl, ma, ho, _utalas_nap(koord, sid))
+                varhato, vdatum = _jovo_varhato(f, szl, ma, ho, _utalas_nap(koord, sid), allapotok, veg)
             except Exception:  # noqa: BLE001 – a becslés hiánya ne vigye el az összesítést
                 varhato, vdatum = 0, None
     if not szamlak and not varhato and not es:

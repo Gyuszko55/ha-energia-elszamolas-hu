@@ -17,10 +17,12 @@ from typing import Any
 
 try:
     from .elofizetes import kovetkezo
+    from . import penztar
     from .fizetes import utemezett_nap
     from .szamlak import sztornozott_kulcsok
 except ImportError:  # tesztek: a csomag HA nélkül, közvetlenül
     from elofizetes import kovetkezo
+    import penztar
     from fizetes import utemezett_nap
     from szamlak import sztornozott_kulcsok
 
@@ -63,10 +65,42 @@ def varhato_hatarido(kelte: date, szamlak: dict[str, dict[str, Any]], ma: date, 
     return max(nap, ma)
 
 
+def szamlas_honapok(szamlak: dict[str, dict[str, Any]], allapotok: dict[str, dict[str, Any]], ma: date,
+                    megszunt: dict[str, Any] | None = None) -> set[str]:
+    """2.17.1: a hónapok, amelyekben a fióknak már van (kifizetett vagy fizetendő) számlája, pénztári hónap szerint."""
+    return {h for k, x in szamlak.items() if x.get("kelte")
+            for h, jelleg in [penztar.besorolas(x, allapotok.get(k), ma, megszunt)] if h and jelleg != "nincs_fizetendo"}
+
+
+def varhato_honap(kelte: date, hatarido: date, ma: date, foglalt: set[str]) -> str:
+    """2.17.1: a még nem érkezett számla hónapja: amikor az ütem szerint érkezik (késve: a mostani). Ha abban a hónapban
+    a fióknak már van számlája (pl. az előző havi, e hónapban fizetendő), akkor a várható határidő hónapja – így egy
+    hónapban nem áll két havi számla."""
+    ho = max(kelte, ma).isoformat()[:7]
+    return max(ho, hatarido.isoformat()[:7]) if ho in foglalt else ho
+
+
+def havi_varhato(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], allapotok: dict[str, dict[str, Any]], ma: date,
+                 utalas_nap: int | None = None, megszunt: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """2.17.1: a várható számlák a havi összegekhez (számlakimutatás, összesítés): a pénztári hónapjukkal, és a
+    folyószámla túlfizetésének levonásával (osszeg: a fizetendő, osszeg_brutto: a díj, ha volt levonás)."""
+    lista = varhato_szamlak(f, szamlak, ma, utalas_nap=utalas_nap)
+    foglalt = set() if f.get("teteles") else szamlas_honapok(szamlak, allapotok, ma, megszunt)
+    es = f.get("esedekes") or {}
+    brutto, netto = es.get("kovetkezo_osszeg_brutto"), es.get("kovetkezo_osszeg")
+    for x in lista:
+        x["honap"] = varhato_honap(_d(x["kelte"]), _d(x["hatarido"]), ma, foglalt)
+        # A túlfizetést a koordinátor a következő számlába már beszámította; a mért / diktált díj viszont a teljes.
+        if (brutto is not None and netto is not None and not f.get("uton_szamlak") and x["forras"] in ("meres", "diktalas")
+                and abs(x["osszeg"] - int(brutto)) <= 1):
+            x["osszeg_brutto"], x["osszeg"] = x["osszeg"], int(netto)
+    return lista
+
+
 def varhato_szamlak(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], ma: date,
                     horizont: int = HORIZONT_NAP, utalas_nap: int | None = None) -> list[dict[str, Any]]:
     """A fiók még nem érkezett számlái: [{kelte, hatarido, honap, tol, ig, osszeg, forras}] (dátumok ISO-szövegként).
-    honap: a várható fizetési határidő hónapja (2.17.0; addig a várható kelte hónapja volt)."""
+    honap: a várható fizetési határidő hónapja; a havi összegekhez a havi_varhato adja a pénztári hónapot."""
     if not f.get("idoszak") and not f.get("esedekes") and not f.get("uton_szamlak"):
         return []
     keses = timedelta(days=szamla_keses(szamlak))
@@ -98,7 +132,7 @@ def varhato_szamlak(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], ma: d
             if k and k <= ho_vege:
                 k = kovetkezo(t, ho_vege)
             n = len(out)
-            tesz(k, None, None, t.get("osszeg_ft"), "fix")
+            tesz(k, None, None, t.get("kovetkezo_osszeg_ft") or t.get("osszeg_ft"), "fix")
             if len(out) > n:
                 out[-1]["nev"] = t.get("nev") or ""
         return sorted(out, key=lambda x: (x["kelte"], x["nev"]))

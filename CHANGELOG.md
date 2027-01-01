@@ -1,5 +1,15 @@
 # Változások
 
+## Rezsikövető 2.17.1 – 2026-12-31
+
+- **Várható (még nem érkezett) számla hónapja:** az ütemezés szerinti érkezés hónapja (a 2.17.0-ban a várható határidőé
+  volt, ezért a hónap közepén érkező számlák a következő hónapra csúsztak). Ha a fióknak abban a hónapban már van
+  számlája (pl. az előző havi, e hónapban fizetendő), a várható határidő hónapjába kerül, hogy ne legyen dupla. A
+  megérkezett, kifizetetlen számla továbbra is a határidő hónapjában áll.
+- **A folyószámla túlfizetése** a havi várható összegből is lejön (számlakimutatás, `hu_rezsi.osszesites`, Ház és rezsi
+  kártya); a cella részleteiben a teljes díj és a levonás is látszik.
+- Devizás előfizetésnél a következő havi várható összeg is a mai árfolyammal számol, így egyezik a tételek összegével.
+
 ## Rezsikövető 2.17.0 – 2026-12-31
 
 - **Havi összegek a tényleges kifizetés szerint, pontosabban** (Ebben a hónapban fizetendő, számlakimutatás,

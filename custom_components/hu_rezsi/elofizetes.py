@@ -449,6 +449,7 @@ def tetel_lista(tetelek: list[dict[str, Any]], allapotok: dict[str, dict[str, An
         al = (allapotok.get(s) or {}) if s else {}
         dev: dict[str, Any] = {}
         osszeg_ft = ft(t, ma, arf)
+        kov_ft = osszeg_ft  # a következő díj: devizásnál a mai árfolyamon
         if masik and s in szamlak and not devizas(t):
             osszeg_ft = int(Decimal(str(szamlak[s]["osszeg"])))  # az akkori díj
         if devizas(t):
@@ -462,7 +463,7 @@ def tetel_lista(tetelek: list[dict[str, Any]], allapotok: dict[str, dict[str, An
                    "terhelt": bool((x or {}).get("terhelt")), "arfolyam_hiba": osszeg_ft is None}
         ki.append({
             "sid": t.get("sid"), "kulcs": t[CONF_KULCS], "nev": t.get("nev") or "", "szolgaltato": t.get(CONF_SZOLGALTATO) or "",
-            "osszeg_ft": osszeg_ft, "gyakorisag": t[CONF_GYAKORISAG], "gyakorisag_honap": honapok(t[CONF_GYAKORISAG]),
+            "osszeg_ft": osszeg_ft, "kovetkezo_osszeg_ft": kov_ft, "gyakorisag": t[CONF_GYAKORISAG], "gyakorisag_honap": honapok(t[CONF_GYAKORISAG]),
             "nap": int(t[CONF_NAP]), "honap": t.get(CONF_HONAP), "fizetesi_mod": t[CONF_FIZETESI_MOD],
             "havi_ft": havi_atlag(t, arf, ma), "eves_ft": eves(t, arf, ma), **dev,
             "e_havi": e_havi_d is not None, "esedekes_datum": e_havi_d.isoformat() if e_havi_d else None,

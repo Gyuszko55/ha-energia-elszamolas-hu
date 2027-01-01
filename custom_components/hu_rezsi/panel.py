@@ -37,7 +37,7 @@ from .ai_tajekoztato import ws_ai_tajekoztato
 from .fejlec import fejlec
 from .szamla_import import lemondott_datumok
 from .modell import szamla_sorrend_kulcs, szelet_dict
-from .varhato_szamlak import varhato_szamlak
+from .varhato_szamlak import havi_varhato, varhato_szamlak
 from .sensor import idenyszakok
 
 _LOGGER = logging.getLogger(__name__)
@@ -745,8 +745,8 @@ def ws_szamla_kimutatas(hass: HomeAssistant, connection: websocket_api.ActiveCon
         fiz_ = koord.fizetes_allapotok(sid)
         szolg = sub.data.get("szolgaltato")
         try:
-            varhato = varhato_szamlak(_fiok_adat(hass, koord, sid, sub), tarolt.get("szamlak") or {}, dt_util.now().date(),
-                                      utalas_nap=sub.data.get("utalas_nap") or None)
+            varhato = havi_varhato(_fiok_adat(hass, koord, sid, sub), tarolt.get("szamlak") or {}, fiz_, dt_util.now().date(),
+                                   sub.data.get("utalas_nap") or None, tarolt.get("megszunt"))
             for v in varhato:
                 if v["osszeg"] < 0 and not tarolt.get("megszunt"):
                     v["penztar_osszeg"] = 0  # 2.17.0: a várható mínuszos (nem lezáró) számla sem számít
