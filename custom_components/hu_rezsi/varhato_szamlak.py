@@ -94,6 +94,20 @@ def havi_varhato(f: dict[str, Any], szamlak: dict[str, dict[str, Any]], allapoto
         if (brutto is not None and netto is not None and not f.get("uton_szamlak") and x["forras"] in ("meres", "diktalas")
                 and abs(x["osszeg"] - int(brutto)) <= 1):
             x["osszeg_brutto"], x["osszeg"] = x["osszeg"], int(netto)
+    # 2.17.2: a lezárt időszak(ok) számlái után megmaradó túlfizetés a rákövetkező várható számlákból jön le, időrendben.
+    # Közös (MVM) folyószámlánál nem: a maradékot a csoport másik fiókja is levonná.
+    b = f.get("beszamitas") or {}
+    marad = 0 if b.get("kozos") else int(b.get("marad") or 0)
+    if marad > 0 and f.get("uton_szamlak"):
+        levont = {(_d(u["tol"]), _d(u["ig"])) for u in f["uton_szamlak"]}  # ezekből a koordinátor már levonta
+        for x in lista:
+            if x["forras"] == "elszamolas" or x["osszeg"] <= 0 or (_d(x["tol"]), _d(x["ig"])) in levont:
+                continue
+            lev = min(marad, x["osszeg"])
+            x["osszeg_brutto"], x["osszeg"] = x["osszeg"], x["osszeg"] - lev
+            marad -= lev
+            if not marad:
+                break
     return lista
 
 

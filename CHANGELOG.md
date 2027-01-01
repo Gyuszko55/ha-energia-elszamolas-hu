@@ -1,5 +1,11 @@
 # Változások
 
+## Rezsikövető 2.17.2 – 2027-01-01
+
+- **Megmaradó túlfizetés:** ha a folyószámla túlfizetése több, mint a már lezárt, még nem érkezett számla díja, a maradék
+  a következő havi várható összegből is lejön (számlakimutatás, `hu_rezsi.osszesites`). Eddig a következő hónapban a
+  teljes díj állt. Közös (MVM) folyószámlánál a maradék nem megy tovább, nehogy két fiók is levonja.
+
 ## Rezsikövető 2.17.1 – 2026-12-31
 
 - **Várható (még nem érkezett) számla hónapja:** az ütemezés szerinti érkezés hónapja (a 2.17.0-ban a várható határidőé
